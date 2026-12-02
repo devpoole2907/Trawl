@@ -507,6 +507,7 @@ enum SonarrCommand: String, Sendable {
     case seriesSearch = "SeriesSearch"
     case renameFiles = "RenameFiles"
     case missingEpisodeSearch = "missingEpisodeSearch"
+    case cutoffUnmetEpisodeSearch = "CutoffUnmetEpisodeSearch"
     case rssSync = "RssSync"
     case backup = "Backup"
     case applicationUpdate = "ApplicationUpdate"

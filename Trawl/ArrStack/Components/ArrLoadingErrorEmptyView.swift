@@ -34,11 +34,14 @@ struct ArrLoadingErrorEmptyView<Content: View>: View {
     }
 
     var body: some View {
+        // The three states below stand in for the whole screen, so each brings its
+        // own scroll view; without one the navigation bar paints a solid background.
         if isLoading && isEmpty {
             TrawlInitialLoadingView()
+                .screenFillingListState()
         } else if let error, isEmpty {
             ServiceErrorView(title: "Failed to Load", message: error, onRetry: onRetry)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .screenFillingListState()
         } else if isEmpty {
             let query = searchText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             if query.isEmpty {
@@ -49,10 +52,10 @@ struct ArrLoadingErrorEmptyView<Content: View>: View {
                         Text(emptyDescription)
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .scrollableUnavailableState()
             } else {
                 ContentUnavailableView.search(text: query)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .scrollableUnavailableState()
             }
         } else {
             VStack(spacing: 0) {

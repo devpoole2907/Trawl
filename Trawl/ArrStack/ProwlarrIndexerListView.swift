@@ -68,6 +68,7 @@ struct ProwlarrIndexerListView: View {
                 listDetailPlaceholder("Select an Indexer", systemImage: "magnifyingglass.circle")
             } else {
                 TrawlInitialLoadingView(label: "Loading indexers")
+                    .screenFillingListState()
             }
         }
         .sheet(isPresented: $showSetupCheck) {

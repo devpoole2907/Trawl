@@ -62,7 +62,11 @@ nonisolated final class ArrIndexerFixtureServer: @unchecked Sendable {
     private let lock = NSLock()
     private var recorded: [ArrIndexerFixtureRequest] = []
 
-    init(label: String, handler: @escaping Handler) async throws {
+    /// - Parameter servesConnectionsConcurrently: gives each connection its own
+    ///   queue, so a handler that holds one reply open does not hold up the
+    ///   server's other requests. Off by default: most handlers rely on the one
+    ///   serial queue to keep their captured state consistent.
+    init(label: String, servesConnectionsConcurrently: Bool = false, handler: @escaping Handler) async throws {
         self.queue = DispatchQueue(label: "ArrIndexerFixtureServer.\(label)")
         self.listener = try NWListener(using: .tcp, on: .any)
         self.handler = handler
@@ -71,7 +75,9 @@ nonisolated final class ArrIndexerFixtureServer: @unchecked Sendable {
                 connection.cancel()
                 return
             }
-            connection.start(queue: self.queue)
+            connection.start(queue: servesConnectionsConcurrently
+                ? DispatchQueue(label: "ArrIndexerFixtureServer.connection")
+                : self.queue)
             self.receive(on: connection, buffer: Data())
         }
         try await withCheckedThrowingContinuation { continuation in

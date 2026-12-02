@@ -815,8 +815,10 @@ struct DownloadsView: View {
                 identity: scopedFailure.identity,
                 onRetry: { scopedFailure.retry() }
             )
+            .screenFillingListState()
         } else if isInitialLoadPending && items.isEmpty {
             TrawlInitialLoadingView(label: "Loading downloads")
+                .screenFillingListState()
         } else if let errorMessage = arrServiceManager.queueError,
                   items.isEmpty,
                   titleDestination == .downloads,
@@ -828,6 +830,7 @@ struct DownloadsView: View {
                 message: errorMessage,
                 onRetry: { await viewModel.refresh(serviceManager: arrServiceManager, retryDisconnected: true) }
             )
+            .screenFillingListState()
         } else {
             // Keep the List mounted even when filtering yields zero results so the
             // segment-bar search field doesn't lose keyboard focus the moment the

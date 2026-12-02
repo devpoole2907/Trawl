@@ -458,10 +458,13 @@ final class ConfigurationAuditStore {
 
     /// "Radarr" with one server of that type, the server's own name with two, so a
     /// finding names the thing the user has to go and change.
+    /// The same name every other admin screen gives this server: the bare service
+    /// when there is only one, "Radarr Default" / "Radarr 4K" for a tiered pair, and
+    /// the typed name only for a service with no tiers to tell its servers apart.
+    /// The typed name is free text - "Alternate Radarr", "radarr2" - and naming a
+    /// finding by it left Setup Check speaking a different language from the badges
+    /// and scope bars a person then goes to fix it in.
     private func displayName(for ref: ArrInstanceRef, serviceManager: ArrServiceManager) -> String {
-        guard serviceManager.showsInstanceProvenance(for: ref.serviceType) else {
-            return ref.serviceType.displayName
-        }
-        return ref.displayName
+        serviceManager.scopeLabel(for: ref)
     }
 }

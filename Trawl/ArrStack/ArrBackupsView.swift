@@ -459,6 +459,7 @@ struct ArrBackupsView: View {
             backupList(state: state, instance: instance)
         } else {
             TrawlInitialLoadingView(label: "Loading backups")
+                .screenFillingListState()
         }
     }
 
@@ -584,6 +585,7 @@ struct ArrBackupsView: View {
     private func jellyfinContent() -> some View {
         if jellyfinServiceManager.isConnecting && !jellyfinServiceManager.isConnected {
             TrawlInitialLoadingView(label: "Loading Jellyfin backups")
+                .screenFillingListState()
         } else if !jellyfinServiceManager.isConnected {
             ServiceErrorView(
                 title: "Jellyfin Unreachable",
@@ -591,6 +593,7 @@ struct ArrBackupsView: View {
                 identity: .jellyfin,
                 onRetry: { await jellyfinServiceManager.initialize(from: jellyfinProfiles) }
             )
+            .screenFillingListState()
         } else {
             jellyfinBackupList()
         }

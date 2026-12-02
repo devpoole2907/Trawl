@@ -160,8 +160,10 @@ struct ArrQualityDefinitionsView: View {
                 )
             } else if isLoading && definitions.isEmpty {
                 TrawlInitialLoadingView(label: "Loading quality definitions")
+                    .screenFillingListState()
             } else if let error = errorMessage, definitions.isEmpty {
                 ServiceErrorView(title: "Could Not Load", message: error, onRetry: { await load() })
+                    .screenFillingListState()
             } else {
                 definitionsList
             }

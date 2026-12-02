@@ -87,6 +87,7 @@ struct SABnzbdJobDetailView: View {
                     systemImage: "questionmark.circle",
                     description: Text("\(fallbackName ?? "This SABnzbd job") is no longer in the queue or history.")
                 )
+                .scrollableUnavailableState()
             }
         }
         .navigationTitle(job?.name ?? fallbackName ?? "SABnzbd Job")

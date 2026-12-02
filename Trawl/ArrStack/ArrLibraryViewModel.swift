@@ -41,8 +41,9 @@ protocol ArrLibraryAPIClient: SharedArrClient {
 
     func getLibraryItems() async throws -> [LibraryItem]
     func lookup(term: String) async throws -> [LibraryItem]
-    func wantedMissingPage(page: Int, pageSize: Int) async throws -> WantedPage
+    func wantedPage(_ kind: ArrWantedKind, page: Int, pageSize: Int) async throws -> WantedPage
     func searchAllMissing() async throws -> ArrCommand
+    func searchAllCutoffUnmet() async throws -> ArrCommand
     func refreshLibrary() async throws -> ArrCommand
     func rssSync() async throws -> ArrCommand
     func installUpdate() async throws -> ArrCommand
@@ -355,16 +356,18 @@ where Client.LibraryItem: JellyfinMatchable, Client.LibraryItem: Equatable,
     private(set) var isSearching: Bool = false
     @ObservationIgnored private var searchTracker = StreamingSearchTracker<LibraryItem>()
 
-    // Wanted missing
+    // Wanted (Missing or Cutoff Unmet)
+    private(set) var wantedKind: ArrWantedKind = .missing
+    @ObservationIgnored private var wantedLoadGeneration = 0
     private(set) var wantedRecords: [WantedRecord] = []
-    private(set) var isLoadingWantedMissing: Bool = false
-    private(set) var wantedMissingTotalRecords: Int = 0
+    private(set) var isLoadingWanted: Bool = false
+    private(set) var wantedTotalRecords: Int = 0
     /// One paginator per server. A single page number has no meaning across two
     /// servers' wanted lists - page 2 of the union is not page 2 of either - so
     /// each instance is paged independently and the results concatenated in
     /// configured order.
-    @ObservationIgnored private var wantedMissingLoaders: [UUID: PaginatedLoader<WantedRecord>] = [:]
-    @ObservationIgnored private var wantedMissingLoader = PaginatedLoader<WantedRecord>(pageSize: 20)
+    @ObservationIgnored private var wantedLoaders: [UUID: PaginatedLoader<WantedRecord>] = [:]
+    @ObservationIgnored private var wantedLoader = PaginatedLoader<WantedRecord>(pageSize: 20)
 
     // Jellyfin library presence cache
     @ObservationIgnored let jellyfinManager: JellyfinServiceManager?
@@ -579,6 +582,16 @@ where Client.LibraryItem: JellyfinMatchable, Client.LibraryItem: Equatable,
         ArrOperationFeedback.showSuccess(
             title: "Search Started",
             message: "Searching for all missing \(noun).\(reachedSuffix(reached))"
+        )
+    }
+
+    /// Asks every visible server to search for better releases of what it has
+    /// below its profile's cutoff.
+    func searchAllCutoffUnmet(noun: String) async throws {
+        let reached = try await broadcast { _ = try await $0.searchAllCutoffUnmet() }
+        ArrOperationFeedback.showSuccess(
+            title: "Search Started",
+            message: "Searching for upgrades to \(noun) below their cutoff.\(reachedSuffix(reached))"
         )
     }
 
@@ -832,9 +845,24 @@ where Client.LibraryItem: JellyfinMatchable, Client.LibraryItem: Equatable,
         searchTracker.cancel()
     }
 
-    // MARK: - Wanted / missing
+    // MARK: - Wanted
 
-    var canLoadMoreWantedMissing: Bool { wantedRecords.count < wantedMissingTotalRecords }
+    var canLoadMoreWanted: Bool { wantedRecords.count < wantedTotalRecords }
+
+    /// Switches between the Missing and Cutoff Unmet lists. The old list is
+    /// cleared at once, so its rows never sit under the other list's title, and
+    /// a page of the old list still in flight is dropped when it lands.
+    func showWanted(_ kind: ArrWantedKind) async {
+        guard kind != wantedKind else { return }
+        wantedKind = kind
+        wantedLoadGeneration += 1
+        wantedLoaders = [:]
+        wantedLoader = PaginatedLoader<WantedRecord>(pageSize: wantedLoader.pageSize)
+        wantedRecords = []
+        wantedTotalRecords = 0
+        isLoadingWanted = false
+        await loadWanted()
+    }
 
     /// The wanted list across every visible server.
     ///
@@ -843,39 +871,42 @@ where Client.LibraryItem: JellyfinMatchable, Client.LibraryItem: Equatable,
     /// collapsing them would hide exactly the gap an HD/4K pair is set up to
     /// expose. Each record is stamped so its row can name the server and its
     /// search can be routed there.
-    func loadWantedMissing() async {
-        guard !isLoadingWantedMissing else { return }
+    func loadWanted() async {
+        guard !isLoadingWanted else { return }
+        let kind = wantedKind
+        let generation = wantedLoadGeneration
         let instances = routedInstances
         guard !instances.isEmpty else {
             guard let client else { return }
-            isLoadingWantedMissing = true
-            defer { isLoadingWantedMissing = false }
+            isLoadingWanted = true
             error = nil
             do {
-                let page = try await client.wantedMissingPage(page: 1, pageSize: wantedMissingLoader.pageSize)
-                wantedMissingLoader.replace(
+                let page = try await client.wantedPage(kind, page: 1, pageSize: wantedLoader.pageSize)
+                guard generation == wantedLoadGeneration else { return }
+                wantedLoader.replace(
                     with: page.records ?? [],
                     page: page.page ?? 1,
                     totalRecords: page.totalRecords
                 )
-                wantedRecords = wantedMissingLoader.items
-                wantedMissingTotalRecords = wantedMissingLoader.totalRecords
+                wantedRecords = wantedLoader.items
+                wantedTotalRecords = wantedLoader.totalRecords
             } catch {
+                guard generation == wantedLoadGeneration else { return }
                 self.error = error.localizedDescription
             }
+            isLoadingWanted = false
             return
         }
 
-        isLoadingWantedMissing = true
-        defer { isLoadingWantedMissing = false }
+        isLoadingWanted = true
         error = nil
 
         var loaders: [UUID: PaginatedLoader<WantedRecord>] = [:]
         var firstError: String?
         for (ref, client) in instances {
-            var loader = PaginatedLoader<WantedRecord>(pageSize: wantedMissingLoader.pageSize)
+            var loader = PaginatedLoader<WantedRecord>(pageSize: wantedLoader.pageSize)
             do {
-                let page = try await client.wantedMissingPage(page: 1, pageSize: loader.pageSize)
+                let page = try await client.wantedPage(kind, page: 1, pageSize: loader.pageSize)
                 loader.replace(
                     with: (page.records ?? []).stamped(with: ref.id),
                     page: page.page ?? 1,
@@ -886,60 +917,71 @@ where Client.LibraryItem: JellyfinMatchable, Client.LibraryItem: Equatable,
             }
             loaders[ref.id] = loader
         }
-        wantedMissingLoaders = loaders
+        guard generation == wantedLoadGeneration else { return }
+        isLoadingWanted = false
+        wantedLoaders = loaders
         applyWantedLoaders(order: instances.map(\.ref.id))
         // One server failing leaves the other's wanted list on screen.
         if wantedRecords.isEmpty { self.error = firstError }
     }
 
-    func loadMoreWantedMissing() async {
-        guard !isLoadingWantedMissing && canLoadMoreWantedMissing else { return }
+    func loadMoreWanted() async {
+        guard !isLoadingWanted && canLoadMoreWanted else { return }
+        let kind = wantedKind
+        let generation = wantedLoadGeneration
         let instances = routedInstances
         guard !instances.isEmpty else {
             guard let client else { return }
-            isLoadingWantedMissing = true
-            defer { isLoadingWantedMissing = false }
-            let nextPage = wantedMissingLoader.page + 1
+            isLoadingWanted = true
+            let nextPage = wantedLoader.page + 1
             do {
-                let page = try await client.wantedMissingPage(page: nextPage, pageSize: wantedMissingLoader.pageSize)
-                wantedMissingLoader.append(
+                let page = try await client.wantedPage(kind, page: nextPage, pageSize: wantedLoader.pageSize)
+                guard generation == wantedLoadGeneration else { return }
+                wantedLoader.append(
                     page.records ?? [],
                     page: page.page ?? nextPage,
                     totalRecords: page.totalRecords
                 )
-                wantedRecords = wantedMissingLoader.items
-                wantedMissingTotalRecords = wantedMissingLoader.totalRecords
+                wantedRecords = wantedLoader.items
+                wantedTotalRecords = wantedLoader.totalRecords
             } catch {
+                guard generation == wantedLoadGeneration else { return }
                 self.error = error.localizedDescription
             }
+            isLoadingWanted = false
             return
         }
 
-        isLoadingWantedMissing = true
-        defer { isLoadingWantedMissing = false }
+        isLoadingWanted = true
 
+        var loaders = wantedLoaders
+        var lastError: String?
         for (ref, client) in instances {
-            guard var loader = wantedMissingLoaders[ref.id],
+            guard var loader = loaders[ref.id],
                   loader.items.count < loader.totalRecords else { continue }
             let nextPage = loader.page + 1
             do {
-                let page = try await client.wantedMissingPage(page: nextPage, pageSize: loader.pageSize)
+                let page = try await client.wantedPage(kind, page: nextPage, pageSize: loader.pageSize)
                 loader.append(
                     (page.records ?? []).stamped(with: ref.id),
                     page: page.page ?? nextPage,
                     totalRecords: page.totalRecords
                 )
-                wantedMissingLoaders[ref.id] = loader
+                loaders[ref.id] = loader
             } catch {
-                self.error = error.localizedDescription
+                lastError = error.localizedDescription
             }
         }
+        guard generation == wantedLoadGeneration else { return }
+        isLoadingWanted = false
+        wantedLoaders = loaders
+        if let lastError { self.error = lastError }
         applyWantedLoaders(order: instances.map(\.ref.id))
     }
 
     private func applyWantedLoaders(order: [UUID]) {
-        wantedRecords = order.flatMap { wantedMissingLoaders[$0]?.items ?? [] }
-        wantedMissingTotalRecords = order.reduce(0) { $0 + (wantedMissingLoaders[$1]?.totalRecords ?? 0) }
+        wantedRecords = order.flatMap { wantedLoaders[$0]?.items ?? [] }
+        wantedTotalRecords = order.reduce(0) { $0 + (wantedLoaders[$1]?.totalRecords ?? 0) }
     }
 
     // MARK: - Jellyfin library matching
@@ -1048,6 +1090,7 @@ protocol ArrMediaListViewModel: AnyObject, Sendable {
     func refreshLibrary() async throws
     func rssSync() async throws
     func searchAllMissing(noun: String) async throws
+    func searchAllCutoffUnmet(noun: String) async throws
     func deleteItem(id: Int, deleteFiles: Bool) async
     func deleteItems(ids: Set<Int>, deleteFiles: Bool) async
     func toggleMonitored(_ item: Item) async
@@ -1111,8 +1154,8 @@ extension SonarrAPIClient: ArrLibraryAPIClient {
         try await lookupSeries(term: term)
     }
 
-    func wantedMissingPage(page: Int, pageSize: Int) async throws -> SonarrWantedPage {
-        try await getWantedMissing(page: page, pageSize: pageSize)
+    func wantedPage(_ kind: ArrWantedKind, page: Int, pageSize: Int) async throws -> SonarrWantedPage {
+        try await getWanted(kind, page: page, pageSize: pageSize)
     }
 
     func refreshLibrary() async throws -> ArrCommand {
@@ -1154,8 +1197,8 @@ extension RadarrAPIClient: ArrLibraryAPIClient {
         try await lookupMovie(term: term)
     }
 
-    func wantedMissingPage(page: Int, pageSize: Int) async throws -> RadarrWantedPage {
-        try await getWantedMissing(page: page, pageSize: pageSize)
+    func wantedPage(_ kind: ArrWantedKind, page: Int, pageSize: Int) async throws -> RadarrWantedPage {
+        try await getWanted(kind, page: page, pageSize: pageSize)
     }
 
     func refreshLibrary() async throws -> ArrCommand {
@@ -1210,8 +1253,8 @@ extension ArrMediaLibraryViewModel {
         error: String? = nil
     ) {
         wantedRecords = records
-        wantedMissingTotalRecords = totalRecords ?? records.count
-        isLoadingWantedMissing = isLoading
+        wantedTotalRecords = totalRecords ?? records.count
+        isLoadingWanted = isLoading
         self.error = error
     }
 }

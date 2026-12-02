@@ -443,6 +443,47 @@ struct ConfigurationAuditTests {
         #expect(found.count { $0.detail == "Nothing to say" } == 0)
     }
 
+    /// Two empty servers used to list every cause twice - Trawl's finding and then
+    /// the server's own health check saying the same thing.
+    @Test("A health check Trawl already reports in its own words is not listed again")
+    func healthChecksTrawlAlreadyReportsAreDropped() {
+        let health = [
+            ConfigurationSnapshot.HealthCheck(source: "DownloadClientCheck", type: "warning", message: "No download client is available"),
+            ConfigurationSnapshot.HealthCheck(source: "IndexerRssCheck", type: "error", message: "No indexers available with RSS sync enabled"),
+            ConfigurationSnapshot.HealthCheck(source: "IndexerSearchCheck", type: "warning", message: "No indexers available with Automatic Search enabled"),
+            ConfigurationSnapshot.HealthCheck(source: "UpdateCheck", type: "warning", message: "New update is available")
+        ]
+        let snapshot = ConfigurationSnapshot(
+            servers: [Self.server(id: Self.hdID, name: "Radarr", clients: [], indexers: 0, health: health)],
+            trawlClients: [:]
+        )
+
+        let found = ConfigurationAudit.issues(in: snapshot)
+        #expect(found.contains { $0.kind == .noDownloadClient })
+        #expect(found.contains { $0.kind == .noIndexers })
+        let fromServer = found.filter { $0.kind == .serviceHealthError || $0.kind == .serviceHealthWarning }
+        // Only the check Trawl has no finding for is left.
+        #expect(fromServer.map(\.detail) == ["New update is available"])
+    }
+
+    /// The server's check stays when Trawl found nothing: automatic search can work
+    /// while RSS does not, and only the server knows.
+    @Test("A health check stays when Trawl has no finding for the same cause")
+    func healthChecksWithoutAFindingStay() {
+        let snapshot = ConfigurationSnapshot(
+            servers: [Self.server(
+                id: Self.hdID,
+                name: "Radarr",
+                clients: [Self.qbClient()],
+                health: [ConfigurationSnapshot.HealthCheck(source: "IndexerRssCheck", type: "error", message: "No indexers available with RSS sync enabled")]
+            )],
+            trawlClients: [.qbittorrent: ["http://10.0.0.5:8080"]]
+        )
+        let found = ConfigurationAudit.issues(in: snapshot)
+        #expect(!found.contains { $0.kind == .noIndexers || $0.kind == .noAutomaticIndexer })
+        #expect(found.count { $0.kind == .serviceHealthError } == 1)
+    }
+
     /// An `error` is serious whoever raised it, even from a check this audit has
     /// never heard of.
     @Test("An error-level health check is a problem from any source")

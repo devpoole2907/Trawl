@@ -235,6 +235,9 @@ struct LibraryAllListView: View {
             List {
                 ForEach(entries) { entry in
                     row(entry)
+                        // As the Series and Movies lists do; a plain List otherwise
+                        // paints each row the system background over the gradient.
+                        .listRowBackground(Color.clear)
                 }
             }
             .listStyle(.plain)

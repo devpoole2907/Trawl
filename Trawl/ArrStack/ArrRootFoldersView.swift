@@ -161,6 +161,7 @@ struct ArrRootFoldersView: View {
                     systemImage: "folder",
                     description: Text("No root folders are configured in Sonarr or Radarr.")
                 )
+                .scrollableUnavailableState()
             } else {
                 // One section per server rather than per service. Root folders are
                 // per-server configuration, and an HD/4K pair almost never shares

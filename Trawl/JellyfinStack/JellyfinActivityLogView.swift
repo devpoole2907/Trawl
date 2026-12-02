@@ -25,6 +25,7 @@ struct JellyfinActivityLogView: View {
                 activityContent(viewModel)
             } else {
                 TrawlInitialLoadingView(label: "Loading Jellyfin activity")
+                    .screenFillingListState()
             }
         }
         .navigationTitle(presentation.navigationTitle)

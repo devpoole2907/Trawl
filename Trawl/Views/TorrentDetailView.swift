@@ -54,8 +54,10 @@ struct TorrentDetailView: View {
                 detailContent(vm: vm, torrent: torrent)
             } else if let vm = viewModel, vm.torrent == nil {
                 ContentUnavailableView("Torrent Not Found", systemImage: "questionmark.circle", description: Text("This torrent may have been removed."))
+                    .scrollableUnavailableState()
             } else {
                 TrawlInitialLoadingView(label: "Loading torrent details")
+                    .screenFillingListState()
             }
         }
         .trawlCentralHeaderNavigationTitle(viewModel?.torrent?.name ?? "Detail")

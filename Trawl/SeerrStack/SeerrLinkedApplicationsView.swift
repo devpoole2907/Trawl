@@ -17,6 +17,7 @@ struct SeerrLinkedApplicationsView: View {
                 content(viewModel: viewModel)
             } else {
                 TrawlInitialLoadingView(label: "Loading linked applications")
+                    .screenFillingListState()
             }
         }
         .paneAwareNavigationTitle("Linked Apps", subtitle: "Seerr")

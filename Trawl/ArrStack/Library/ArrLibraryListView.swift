@@ -83,8 +83,10 @@ struct ArrLibraryListView<Item: Identifiable, Row: View>: View {
     var body: some View {
         if isLoading && items.isEmpty {
             TrawlInitialLoadingView(label: "Loading \(nounPlural.lowercased())")
+                .screenFillingListState()
         } else if let error, items.isEmpty {
             ServiceErrorView(title: "Failed to Load", message: error, systemImage: emptyIcon, onRetry: retry)
+                .screenFillingListState()
         } else {
             // Keep the List mounted even when filtering yields zero results so the
             // segment-bar search field doesn't lose keyboard focus the moment the

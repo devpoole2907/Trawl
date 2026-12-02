@@ -439,11 +439,12 @@ enum ConfigurationAudit {
                 issues.append(unreachableIssue(for: server))
                 continue
             }
-            issues += downloadClientIssues(for: server, snapshot: snapshot)
-            issues += rootFolderIssues(for: server)
-            issues += indexerIssues(for: server)
-            issues += remotePathMappingIssues(for: server)
-            issues += healthIssues(for: server)
+            var serverIssues = downloadClientIssues(for: server, snapshot: snapshot)
+            serverIssues += rootFolderIssues(for: server)
+            serverIssues += indexerIssues(for: server)
+            serverIssues += remotePathMappingIssues(for: server)
+            issues += serverIssues
+            issues += healthIssues(for: server, alreadyFound: Set(serverIssues.map(\.kind)))
             issues += unavailableConfigurationIssues(for: server)
         }
         issues += sharedRootFolderIssues(in: snapshot)
@@ -709,11 +710,15 @@ enum ConfigurationAudit {
     /// resolves - and the app was reading those only for a separate screen. A setup
     /// check that ignores them can call a server healthy while the server itself is
     /// saying otherwise.
-    private static func healthIssues(for server: ConfigurationSnapshot.Server) -> [ConfigurationIssue] {
+    private static func healthIssues(
+        for server: ConfigurationSnapshot.Server,
+        alreadyFound: Set<ConfigurationIssueKind> = []
+    ) -> [ConfigurationIssue] {
         guard let checks = server.healthChecks else { return [] }
         var seen: Set<String> = []
         return checks
             .filter { $0.isError || $0.isWarning }
+            .filter { !isCovered($0, by: alreadyFound) }
             .compactMap { check in
                 guard seen.insert(check.source.lowercased()).inserted else { return nil }
                 let blocking = check.isBlocking
@@ -740,6 +745,25 @@ enum ConfigurationAudit {
                     discriminator: check.source
                 )
             }
+    }
+
+    /// The Arr health checks that say the same thing as one of Trawl's own findings.
+    ///
+    /// A server with no download client and no indexer listed each cause twice -
+    /// "Radarr has no download client" and then Radarr's own "No download client is
+    /// available" - so two empty servers read as 27 problems. Trawl's finding has the
+    /// clearer wording and the button that goes to the fix, so the server's copy is
+    /// dropped. Only when the finding is there: an indexer that fails RSS on a server
+    /// with automatic search still working is Arr's to report, and it still is.
+    private static let healthSourcesCoveredByFindings: [String: Set<ConfigurationIssueKind>] = [
+        "downloadclientcheck": [.noDownloadClient, .downloadClientsAllDisabled],
+        "indexerrsscheck": [.noIndexers, .noAutomaticIndexer],
+        "indexersearchcheck": [.noIndexers, .noAutomaticIndexer],
+    ]
+
+    private static func isCovered(_ check: ConfigurationSnapshot.HealthCheck, by found: Set<ConfigurationIssueKind>) -> Bool {
+        guard let covering = healthSourcesCoveredByFindings[check.source.lowercased()] else { return false }
+        return !covering.isDisjoint(with: found)
     }
 
     // MARK: Download categories

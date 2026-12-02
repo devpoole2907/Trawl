@@ -178,6 +178,7 @@ struct SetupCheckView: View {
             nothingToCheck
         } else if auditStore.isAuditing && !auditStore.hasCompletedAnAudit {
             TrawlInitialLoadingView(label: "Checking your setup")
+                .screenFillingListState()
         } else {
             // Selection only beside a detail column. An unguarded `List(selection:)`
             // on a phone swallows row taps, so compact gets a plain list whose rows
@@ -564,7 +565,13 @@ private struct SetupCheckSummaryHeader: View {
                             Text("Checking…")
                         }
                     } else {
-                        Label("Check Again", systemImage: "arrow.clockwise")
+                        // An HStack, not a Label: inside a list row a Label takes the
+                        // row's icon column width and leaves a wide gap before the title.
+                        HStack(spacing: 6) {
+                            Image(systemName: "arrow.clockwise")
+                                .accessibilityHidden(true)
+                            Text("Check Again")
+                        }
                     }
                 }
                 .font(.caption.weight(.semibold))

@@ -120,6 +120,109 @@ struct ArrDualInstanceProvenanceTests {
         }
     }
 
+    // MARK: - Cutoff Unmet
+
+    /// The Wanted screen's second list reads `/wanted/cutoff` on every server,
+    /// stamps each row with its server, and leaves nothing of the Missing list
+    /// behind when it opens.
+    @Test("Cutoff Unmet reads each server's cutoff list in place of its missing one")
+    func cutoffUnmetReplacesMissingOnEveryServer() async throws {
+        let hd = try await radarrServer(label: "hd-cutoff", title: "Dune", file: "Dune.720p.mkv")
+        let uhd = try await radarrServer(label: "4k-cutoff", title: "Sinners", file: "Sinners.1080p.mkv")
+        defer { hd.stop(); uhd.stop() }
+
+        try await withTieredPair(.radarr, hd: hd, uhd: uhd) { manager, hdID, uhdID in
+            let viewModel = RadarrViewModel(serviceManager: manager)
+            await viewModel.loadWanted()
+            #expect(viewModel.wantedRecords.map(\.title).sorted() == ["Dune", "Sinners"])
+
+            await viewModel.showWanted(.cutoffUnmet)
+
+            #expect(viewModel.wantedKind == .cutoffUnmet)
+            #expect(hd.requestCount(method: "GET", path: "/api/v3/wanted/cutoff") == 1)
+            #expect(uhd.requestCount(method: "GET", path: "/api/v3/wanted/cutoff") == 1)
+            #expect(viewModel.wantedRecords.map(\.title) == ["Dune (below cutoff)", "Sinners (below cutoff)"])
+            #expect(viewModel.wantedRecords.map(\.instanceID) == [hdID, uhdID])
+            #expect(viewModel.wantedTotalRecords == 2)
+            #expect(viewModel.error == nil)
+
+            // And back: Missing is read again rather than kept from before.
+            let missingGets = hd.requestCount(method: "GET", path: "/api/v3/wanted/missing")
+            await viewModel.showWanted(.missing)
+            #expect(hd.requestCount(method: "GET", path: "/api/v3/wanted/missing") == missingGets + 1)
+            #expect(viewModel.wantedRecords.map(\.title).sorted() == ["Dune", "Sinners"])
+        }
+    }
+
+    /// A Missing page that lands after the switch is dropped. Without the
+    /// generation check it overwrote the Cutoff Unmet rows under the Cutoff
+    /// Unmet title. The HD server holds its Missing reply until the switch has
+    /// finished, so the order is fixed rather than raced.
+    @Test("A Missing page that arrives after switching to Cutoff Unmet is dropped")
+    func lateMissingPageIsDropped() async throws {
+        let gate = FixtureRequestGate()
+        let hd = try await radarrServer(label: "hd-late", title: "Dune", file: "Dune.720p.mkv", missingGate: gate)
+        let uhd = try await radarrServer(label: "4k-late", title: "Sinners", file: "Sinners.1080p.mkv")
+        defer { gate.release(); hd.stop(); uhd.stop() }
+
+        try await withTieredPair(.radarr, hd: hd, uhd: uhd) { manager, _, _ in
+            let viewModel = RadarrViewModel(serviceManager: manager)
+            let missingLoad = Task { await viewModel.loadWanted() }
+            await gate.waitForArrival()
+
+            await viewModel.showWanted(.cutoffUnmet)
+            #expect(viewModel.wantedRecords.map(\.title) == ["Dune (below cutoff)", "Sinners (below cutoff)"])
+
+            gate.release()
+            await missingLoad.value
+
+            #expect(viewModel.wantedKind == .cutoffUnmet)
+            #expect(viewModel.wantedRecords.map(\.title) == ["Dune (below cutoff)", "Sinners (below cutoff)"])
+            #expect(viewModel.isLoadingWanted == false)
+        }
+    }
+
+    @Test("Search All Cutoff Unmet sends Radarr's cutoff search to every server")
+    func cutoffUnmetSearchReachesEveryRadarr() async throws {
+        let hd = try await radarrServer(label: "hd-cutoff-search", title: "Dune", file: "Dune.720p.mkv")
+        let uhd = try await radarrServer(label: "4k-cutoff-search", title: "Sinners", file: "Sinners.1080p.mkv")
+        defer { hd.stop(); uhd.stop() }
+
+        try await withTieredPair(.radarr, hd: hd, uhd: uhd) { manager, _, _ in
+            let viewModel = RadarrViewModel(serviceManager: manager)
+            try await viewModel.searchAllCutoffUnmet(noun: "movies")
+
+            for server in [hd, uhd] {
+                let names = server.requests(path: "/api/v3/command").compactMap { $0.jsonObject()?["name"] as? String }
+                #expect(names == ["CutoffUnmetMoviesSearch"])
+            }
+        }
+    }
+
+    @Test("Sonarr's Cutoff Unmet list and search use Sonarr's own path and command")
+    func sonarrCutoffUnmetUsesItsOwnPathAndCommand() async throws {
+        let hd = try await sonarrServer(label: "hd-sonarr-cutoff", seriesID: 10, file: "HD.S01E01.mkv", state: FixtureDeletionState())
+        let uhd = try await sonarrServer(label: "4k-sonarr-cutoff", seriesID: 20, file: "4K.S01E01.mkv", state: FixtureDeletionState())
+        defer { hd.stop(); uhd.stop() }
+
+        try await withTieredPair(.sonarr, hd: hd, uhd: uhd) { manager, hdID, uhdID in
+            let viewModel = SonarrViewModel(serviceManager: manager)
+            await viewModel.showWanted(.cutoffUnmet)
+
+            let cutoffRequests = hd.requests(path: "/api/v3/wanted/cutoff")
+            #expect(cutoffRequests.count == 1)
+            #expect(cutoffRequests.first?.rawQuery.contains("includeSeries=true") == true)
+            #expect(viewModel.wantedEpisodes.map(\.seriesId) == [10, 20])
+            #expect(viewModel.wantedEpisodes.map(\.instanceID) == [hdID, uhdID])
+
+            try await viewModel.searchAllCutoffUnmet(noun: "episodes")
+            for server in [hd, uhd] {
+                let names = server.requests(path: "/api/v3/command").compactMap { $0.jsonObject()?["name"] as? String }
+                #expect(names == ["CutoffUnmetEpisodeSearch"])
+            }
+        }
+    }
+
     // MARK: - Partial outage
 
     /// `radarrConnected`/`sonarrConnected` follow the *active* server, and the
@@ -151,7 +254,7 @@ struct ArrDualInstanceProvenanceTests {
             #expect(viewModel.movies.allSatisfy { $0.instanceID == uhdID })
 
             // Missing: the Wanted screen gates on the view model's `isConnected`.
-            await viewModel.loadWantedMissing()
+            await viewModel.loadWanted()
             #expect(viewModel.wantedRecords.count == 1)
 
             // Blocklist.
@@ -205,12 +308,20 @@ struct ArrDualInstanceProvenanceTests {
 
     /// A Radarr whose film 211 carries movie file 5 - the same IDs on every server
     /// built here, with a different title and file name each time.
-    private func radarrServer(label: String, title: String, file: String) async throws -> ArrIndexerFixtureServer {
+    private func radarrServer(
+        label: String,
+        title: String,
+        file: String,
+        missingGate: FixtureRequestGate? = nil
+    ) async throws -> ArrIndexerFixtureServer {
         // Distinct TMDb IDs keep the two films as separate library entries.
         let tmdbID = title == "Dune" ? 438631 : 1233413
         let movie = #"{"id":211,"title":"\#(title)","tmdbId":\#(tmdbID),"hasFile":true,"movieFile":{"id":5,"movieId":211,"relativePath":"\#(file)"}}"#
         let deleted = FixtureDeletionState()
-        return try await ArrIndexerFixtureServer(label: "provenance-\(label)") { request in
+        return try await ArrIndexerFixtureServer(
+            label: "provenance-\(label)",
+            servesConnectionsConcurrently: missingGate != nil
+        ) { request in
             switch (request.method, request.path) {
             case ("GET", "/api/v3/movie"): return .json("[\(movie)]")
             case ("GET", "/api/v3/movie/211"): return .json(movie)
@@ -221,7 +332,13 @@ struct ArrDualInstanceProvenanceTests {
                 return .empty
             case ("GET", "/api/v3/rootfolder"): return .json(#"[{"id":1,"path":"/movies"}]"#)
             case ("GET", "/api/v3/wanted/missing"):
+                missingGate?.arriveAndWait()
                 return .json(#"{"page":1,"pageSize":50,"totalRecords":1,"records":[\#(movie)]}"#)
+            case ("GET", "/api/v3/wanted/cutoff"):
+                let upgradable = #"{"id":212,"title":"\#(title) (below cutoff)","tmdbId":\#(tmdbID + 1),"hasFile":true}"#
+                return .json(#"{"page":1,"pageSize":50,"totalRecords":1,"records":[\#(upgradable)]}"#)
+            case ("POST", "/api/v3/command"):
+                return .json(#"{"id":1,"name":"\#(request.jsonObject()?["name"] as? String ?? "")","status":"queued"}"#)
             case ("GET", "/api/v3/blocklist"):
                 return .json(#"{"page":1,"pageSize":50,"totalRecords":1,"records":[{"id":9,"movieId":211,"sourceTitle":"\#(title).2160p"}]}"#)
             case ("GET", "/api/v3/queue"), ("GET", "/api/v3/history"):
@@ -247,6 +364,11 @@ struct ArrDualInstanceProvenanceTests {
             case ("DELETE", "/api/v3/episodefile/71"):
                 state.markDeleted()
                 return .empty
+            case ("GET", "/api/v3/wanted/cutoff"):
+                let episode = #"{"id":\#(seriesID * 10),"seriesId":\#(seriesID),"episodeFileId":71,"seasonNumber":1,"episodeNumber":1,"title":"Pilot","hasFile":true,"monitored":true}"#
+                return .json(#"{"page":1,"pageSize":50,"totalRecords":1,"records":[\#(episode)]}"#)
+            case ("POST", "/api/v3/command"):
+                return .json(#"{"id":1,"name":"\#(request.jsonObject()?["name"] as? String ?? "")","status":"queued"}"#)
             case ("GET", "/api/v3/queue"), ("GET", "/api/v3/history"):
                 return .json(#"{"page":1,"pageSize":100,"totalRecords":0,"records":[]}"#)
             default: return arrIndexerDefaultResponse(for: request)
@@ -301,5 +423,40 @@ private final class FixtureDeletionState: @unchecked Sendable {
 
     func markDeleted() {
         lock.lock(); deleted = true; lock.unlock()
+    }
+}
+
+/// Holds one fixture request until the test lets it go, so a test can act while
+/// a reply is known to be in flight. The handler blocks its connection's queue,
+/// never the test, so the server must serve connections concurrently.
+private final class FixtureRequestGate: @unchecked Sendable {
+    private let arrived = DispatchSemaphore(value: 0)
+    private let released = DispatchSemaphore(value: 0)
+    private let lock = NSLock()
+    private var isReleased = false
+
+    /// Called by the fixture handler.
+    func arriveAndWait() {
+        arrived.signal()
+        released.wait()
+    }
+
+    /// Suspends until the gated request has reached the fixture.
+    func waitForArrival() async {
+        let arrived = arrived
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            DispatchQueue.global().async {
+                arrived.wait()
+                continuation.resume()
+            }
+        }
+    }
+
+    /// Lets the held reply go. Safe to call more than once.
+    func release() {
+        lock.lock(); defer { lock.unlock() }
+        guard !isReleased else { return }
+        isReleased = true
+        released.signal()
     }
 }

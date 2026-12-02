@@ -36,6 +36,7 @@ struct SeerrIssueListView: View {
                 listDetailPlaceholder("Select an Issue", systemImage: "exclamationmark.bubble")
             } else {
                 TrawlInitialLoadingView(label: "Loading Seerr issues")
+                    .screenFillingListState()
             }
         }
         .task(id: seerrClientID) {

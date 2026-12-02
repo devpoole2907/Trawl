@@ -111,10 +111,12 @@ actor RadarrAPIClient: SharedArrClient {
         try await base.postVoidCodable("/api/v3/release", body: ArrReleaseGrabRequest(guid: guid, indexerId: indexerId))
     }
 
-    // MARK: - Wanted / Missing
+    // MARK: - Wanted
 
-    /// Get missing movies (monitored, not downloaded, available)
-    func getWantedMissing(
+    /// Missing movies (monitored, not downloaded, available) or cutoff-unmet ones
+    /// (downloaded below the profile's cutoff).
+    func getWanted(
+        _ kind: ArrWantedKind = .missing,
         page: Int = 1,
         pageSize: Int = ArrAPIClient.defaultPageSize,
         sortKey: String = "digitalRelease",
@@ -127,7 +129,7 @@ actor RadarrAPIClient: SharedArrClient {
             sortDirection: sortDirection,
             extraItems: [URLQueryItem(name: "monitored", value: "true")]
         )
-        return try await base.get("/api/v3/wanted/missing", queryItems: params)
+        return try await base.get(kind.path, queryItems: params)
     }
 
     // MARK: - Commands
@@ -158,6 +160,10 @@ actor RadarrAPIClient: SharedArrClient {
 
     func searchAllMissing() async throws -> ArrCommand {
         try await base.postCommand(name: RadarrCommand.missingMoviesSearch.rawValue)
+    }
+
+    func searchAllCutoffUnmet() async throws -> ArrCommand {
+        try await base.postCommand(name: RadarrCommand.cutoffUnmetMoviesSearch.rawValue)
     }
 
     func rssSync() async throws -> ArrCommand {

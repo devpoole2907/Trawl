@@ -24,6 +24,8 @@ struct ArrServiceConnectionStatusView: View {
                 }
             }
         )
+        // Every caller shows this in place of the whole screen.
+        .screenFillingListState()
         .sheet(isPresented: $showingSettings) {
             ArrServiceSettingsSheet(serviceType: serviceType, isPresented: $showingSettings)
                 .environment(serviceManager)
@@ -59,6 +61,8 @@ struct ArrServicesConnectionStatusView: View {
                 }
             }
         )
+        // Every caller shows this in place of the whole screen.
+        .screenFillingListState()
         .sheet(isPresented: $showingServers) {
             ArrOfflineServicesSheet(isPresented: $showingServers, services: services)
                 .environment(serviceManager)

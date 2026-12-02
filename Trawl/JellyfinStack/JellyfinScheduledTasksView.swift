@@ -21,6 +21,7 @@ struct JellyfinScheduledTasksView: View {
                 tasksContent(viewModel)
             } else {
                 TrawlInitialLoadingView(label: "Loading scheduled tasks")
+                    .screenFillingListState()
             }
         }
         .paneAwareNavigationTitle("Scheduled Tasks", subtitle: "Jellyfin")

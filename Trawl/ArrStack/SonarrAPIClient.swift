@@ -144,10 +144,12 @@ actor SonarrAPIClient: SharedArrClient {
         try await base.postVoidCodable("/api/v3/release", body: ArrReleaseGrabRequest(guid: trimmedGuid, indexerId: indexerId))
     }
 
-    // MARK: - Wanted / Missing
+    // MARK: - Wanted
 
-    /// Get missing episodes (wanted but not downloaded)
-    func getWantedMissing(
+    /// Missing episodes (monitored, not downloaded) or cutoff-unmet ones
+    /// (downloaded below the profile's cutoff).
+    func getWanted(
+        _ kind: ArrWantedKind = .missing,
         page: Int = 1,
         pageSize: Int = ArrAPIClient.defaultPageSize,
         sortKey: String = "airDateUtc",
@@ -160,7 +162,7 @@ actor SonarrAPIClient: SharedArrClient {
             sortDirection: sortDirection,
             extraItems: [URLQueryItem(name: "includeSeries", value: "true")]
         )
-        return try await base.get("/api/v3/wanted/missing", queryItems: params)
+        return try await base.get(kind.path, queryItems: params)
     }
 
     // MARK: - Commands
@@ -209,6 +211,10 @@ actor SonarrAPIClient: SharedArrClient {
 
     func searchAllMissing() async throws -> ArrCommand {
         try await base.postCommand(name: SonarrCommand.missingEpisodeSearch.rawValue)
+    }
+
+    func searchAllCutoffUnmet() async throws -> ArrCommand {
+        try await base.postCommand(name: SonarrCommand.cutoffUnmetEpisodeSearch.rawValue)
     }
 
     func rssSync() async throws -> ArrCommand {

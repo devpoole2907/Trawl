@@ -9,6 +9,9 @@ struct ArrWantedView: View {
     @State private var radarrViewModel: RadarrViewModel?
     @State private var bazarrViewModel: BazarrViewModel?
     @State private var scope: ArrWantedScope
+    /// Missing or Cutoff Unmet. Bazarr has no cutoff, so Subtitles is only a
+    /// scope of the Missing list.
+    @State private var kind: ArrWantedKind = .missing
 
     @State private var showSearchAllConfirm = false
     @State private var isSearchingAll = false
@@ -53,6 +56,15 @@ struct ArrWantedView: View {
         serviceManager.hasSonarrInstance || serviceManager.hasRadarrInstance || serviceManager.hasBazarrInstance
     }
 
+    private var hasArrService: Bool {
+        serviceManager.hasSonarrInstance || serviceManager.hasRadarrInstance
+    }
+
+    /// Subtitles has no cutoff, so it is not a scope of the Cutoff Unmet list.
+    private var scopes: [ArrWantedScope] {
+        kind == .missing ? ArrWantedScope.allCases : ArrWantedScope.allCases.filter { $0 != .subtitles }
+    }
+
     private var wantedServices: [ArrServiceType] {
         var services: [ArrServiceType] = []
         if serviceManager.hasSonarrInstance { services.append(.sonarr) }
@@ -65,18 +77,18 @@ struct ArrWantedView: View {
         serviceManager.hasAnyConnectedSonarrInstance || serviceManager.hasAnyConnectedRadarrInstance || serviceManager.hasAnyConnectedBazarrInstance
     }
 
+    private var showsSubtitles: Bool { kind == .missing && scope.includesSubtitles }
+
     private var isLoading: Bool {
-        sonarrViewModel?.isLoadingWantedMissing == true ||
-        radarrViewModel?.isLoadingWantedMissing == true ||
-        bazarrViewModel?.isLoadingSeries == true ||
-        bazarrViewModel?.isLoadingMovies == true
+        sonarrViewModel?.isLoadingWanted == true ||
+        radarrViewModel?.isLoadingWanted == true ||
+        (showsSubtitles && (bazarrViewModel?.isLoadingSeries == true || bazarrViewModel?.isLoadingMovies == true))
     }
 
     private var hasError: Bool {
         (sonarrViewModel?.error?.isEmpty == false) ||
         (radarrViewModel?.error?.isEmpty == false) ||
-        (bazarrViewModel?.seriesError?.isEmpty == false) ||
-        (bazarrViewModel?.moviesError?.isEmpty == false)
+        (showsSubtitles && (bazarrViewModel?.seriesError?.isEmpty == false || bazarrViewModel?.moviesError?.isEmpty == false))
     }
 
     private var errorDescription: String {
@@ -87,13 +99,13 @@ struct ArrWantedView: View {
         if let radarrError = radarrViewModel?.error, !radarrError.isEmpty {
             errors.append("Radarr: \(radarrError)")
         }
-        if let seriesError = bazarrViewModel?.seriesError, !seriesError.isEmpty {
+        if showsSubtitles, let seriesError = bazarrViewModel?.seriesError, !seriesError.isEmpty {
             errors.append("Bazarr series: \(seriesError)")
         }
-        if let moviesError = bazarrViewModel?.moviesError, !moviesError.isEmpty {
+        if showsSubtitles, let moviesError = bazarrViewModel?.moviesError, !moviesError.isEmpty {
             errors.append("Bazarr movies: \(moviesError)")
         }
-        return errors.isEmpty ? "An error occurred loading missing items." : errors.joined(separator: "\n")
+        return errors.isEmpty ? "An error occurred loading \(kind == .missing ? "missing items" : "items below their cutoff")." : errors.joined(separator: "\n")
     }
 
     private var canSearchAllMissing: Bool {
@@ -101,17 +113,31 @@ struct ArrWantedView: View {
         case .all:
             return sonarrViewModel?.isConnected == true ||
                 radarrViewModel?.isConnected == true ||
-                bazarrViewModel?.isConnected == true
+                (kind == .missing && bazarrViewModel?.isConnected == true)
         case .series:
             return sonarrViewModel?.isConnected == true
         case .movies:
             return radarrViewModel?.isConnected == true
         case .subtitles:
-            return bazarrViewModel?.isConnected == true
+            return kind == .missing && bazarrViewModel?.isConnected == true
         }
     }
 
+    private var searchAllTitle: String {
+        kind == .missing ? "Search All Missing" : "Search All Cutoff Unmet"
+    }
+
     private var searchAllConfirmMessage: String {
+        if kind == .cutoffUnmet {
+            switch scope {
+            case .series:
+                return "Sonarr will search for better releases of every episode below its quality cutoff."
+            case .movies:
+                return "Radarr will search for better releases of every movie below its quality cutoff."
+            case .all, .subtitles:
+                return "Sonarr and Radarr will search for better releases of everything below its quality cutoff."
+            }
+        }
         switch scope {
         case .all:
             return "This will trigger a search for all missing items across your connected Arr services."
@@ -132,9 +158,9 @@ struct ArrWantedView: View {
     private var wantedPanes: some View {
         if showsCloseButton {
             wantedScreen
-                .navigationTitle("Missing")
+                .navigationTitle(kind.title)
         } else {
-            TrawlListDetailPanes(title: "Missing") {
+            TrawlListDetailPanes(title: kind.title) {
                 wantedScreen
             } detail: {
                 selectedMediaDetail
@@ -164,7 +190,7 @@ struct ArrWantedView: View {
             }
             .id(selectedMedia)
         } else {
-            listDetailPlaceholder("Select a missing item to view it", systemImage: "exclamationmark.magnifyingglass")
+            listDetailPlaceholder(kind == .missing ? "Select a missing item to view it" : "Select an item to view it", systemImage: "exclamationmark.magnifyingglass")
         }
     }
 
@@ -184,9 +210,11 @@ struct ArrWantedView: View {
                     isLoading: isLoading,
                     error: hasError ? errorDescription : nil,
                     isEmpty: isEmpty,
-                    emptyTitle: "Nothing Missing",
+                    emptyTitle: kind == .missing ? "Nothing Missing" : "Nothing Below Cutoff",
                     emptyIcon: "checkmark.circle",
-                    emptyDescription: "There are no monitored files or subtitles missing right now.",
+                    emptyDescription: kind == .missing
+                        ? "There are no monitored files or subtitles missing right now."
+                        : "Every monitored file meets its quality profile's cutoff.",
                     onRetry: nil
                 ) {
                     List {
@@ -203,11 +231,11 @@ struct ArrWantedView: View {
                                     }
                                 }
 
-                                if sonarrViewModel.canLoadMoreWantedMissing {
+                                if sonarrViewModel.canLoadMoreWanted {
                                     Button {
-                                        Task { await sonarrViewModel.loadMoreWantedMissing() }
+                                        Task { await sonarrViewModel.loadMoreWanted() }
                                     } label: {
-                                        loadMoreLabel(isLoading: sonarrViewModel.isLoadingWantedMissing)
+                                        loadMoreLabel(isLoading: sonarrViewModel.isLoadingWanted)
                                     }
                                 }
                             }
@@ -226,17 +254,17 @@ struct ArrWantedView: View {
                                     }
                                 }
 
-                                if radarrViewModel.canLoadMoreWantedMissing {
+                                if radarrViewModel.canLoadMoreWanted {
                                     Button {
-                                        Task { await radarrViewModel.loadMoreWantedMissing() }
+                                        Task { await radarrViewModel.loadMoreWanted() }
                                     } label: {
-                                        loadMoreLabel(isLoading: radarrViewModel.isLoadingWantedMissing)
+                                        loadMoreLabel(isLoading: radarrViewModel.isLoadingWanted)
                                     }
                                 }
                             }
                         }
 
-                        if scope.includesSubtitles, let bazarrViewModel {
+                        if showsSubtitles, let bazarrViewModel {
                             let missingSeries = bazarrViewModel.filteredSeries.filter { $0.episodeMissingCount > 0 }
                             let missingMovies = bazarrViewModel.filteredMovies.filter { !$0.missingSubtitles.isEmpty }
 
@@ -267,10 +295,25 @@ struct ArrWantedView: View {
         }
         .safeAreaInset(edge: .top) {
             if hasConfiguredService {
-                TrawlSegmentBar("Scope", selection: Binding(
-                    get: { scope },
-                    set: { newScope in withAnimation { scope = newScope } }
-                ), items: ArrWantedScope.allCases.map(\.segmentBarItem))
+                VStack(spacing: 8) {
+                    if hasArrService {
+                        Picker("List", selection: Binding(
+                            get: { kind },
+                            set: { newKind in Task { await showKind(newKind) } }
+                        )) {
+                            ForEach(ArrWantedKind.allCases, id: \.self) { kind in
+                                Text(kind.title).tag(kind)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .padding(.horizontal, 15)
+                    }
+                    TrawlSegmentBar("Scope", selection: Binding(
+                        get: { scope },
+                        set: { newScope in withAnimation { scope = newScope } }
+                    ), items: scopes.map(\.segmentBarItem))
+                }
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
@@ -324,6 +367,7 @@ struct ArrWantedView: View {
         }
         #if os(iOS)
         .prominentSearchAllMissing(
+            searchAllTitle,
             isPresented: showsCloseButton && hasConfiguredService,
             isLoading: isSearchingAll,
             isDisabled: !canSearchAllMissing
@@ -331,7 +375,7 @@ struct ArrWantedView: View {
             showSearchAllConfirm = true
         }
         #endif
-        .alert("Search All Missing?", isPresented: $showSearchAllConfirm) {
+        .alert("\(searchAllTitle)?", isPresented: $showSearchAllConfirm) {
             Button("Search") {
                 Task { await searchAllMissing() }
             }
@@ -344,10 +388,10 @@ struct ArrWantedView: View {
             if ArrPreviewRuntime.isActive { return }
             #endif
             await initializeIfNeeded()
-            await reloadWantedMissing()
+            await reloadWanted()
         }
         .refreshable {
-            await reloadWantedMissing()
+            await reloadWanted()
         }
         .arrMediaNavigationDestinations()
     }
@@ -363,7 +407,7 @@ struct ArrWantedView: View {
             Button {
                 showSearchAllConfirm = true
             } label: {
-                Label("Search All Missing", systemImage: "sparkle.magnifyingglass")
+                Label(searchAllTitle, systemImage: "sparkle.magnifyingglass")
             }
             .disabled(!canSearchAllMissing)
         }
@@ -376,7 +420,7 @@ struct ArrWantedView: View {
         let radarrIsEmpty = radarrViewModel?.wantedMovies.isEmpty ?? true
         let bazarrSeriesIsEmpty = bazarrViewModel?.filteredSeries.filter { $0.episodeMissingCount > 0 }.isEmpty ?? true
         let bazarrMoviesIsEmpty = bazarrViewModel?.filteredMovies.filter { !$0.missingSubtitles.isEmpty }.isEmpty ?? true
-        let bazarrIsEmpty = bazarrSeriesIsEmpty && bazarrMoviesIsEmpty
+        let bazarrIsEmpty = kind == .cutoffUnmet || (bazarrSeriesIsEmpty && bazarrMoviesIsEmpty)
 
         switch scope {
         case .all:    return sonarrIsEmpty && radarrIsEmpty && bazarrIsEmpty
@@ -459,9 +503,14 @@ struct ArrWantedView: View {
         let bazarrCanSearch = bazarrViewModel?.isConnected == true
 
         await withTaskGroup(of: String?.self) { group in
+            let kind = kind
             if scope.includesSeries, let sonarrViewModel, sonarrCanSearch {
                 group.addTask {
                     do {
+                        if kind == .cutoffUnmet {
+                            try await sonarrViewModel.searchAllCutoffUnmet(noun: "episodes")
+                            return nil
+                        }
                         try await sonarrViewModel.searchAllMissing(noun: "series")
                         return nil
                     } catch {
@@ -472,6 +521,10 @@ struct ArrWantedView: View {
             if scope.includesMovies, let radarrViewModel, radarrCanSearch {
                 group.addTask {
                     do {
+                        if kind == .cutoffUnmet {
+                            try await radarrViewModel.searchAllCutoffUnmet(noun: "movies")
+                            return nil
+                        }
                         try await radarrViewModel.searchAllMissing(noun: "movies")
                         return nil
                     } catch {
@@ -479,7 +532,7 @@ struct ArrWantedView: View {
                     }
                 }
             }
-            if scope.includesSubtitles, let bazarrViewModel, bazarrCanSearch {
+            if kind == .missing, scope.includesSubtitles, let bazarrViewModel, bazarrCanSearch {
                 let missingSeries = bazarrViewModel.filteredSeries.filter { $0.episodeMissingCount > 0 }
                 let missingMovies = bazarrViewModel.filteredMovies.filter { !$0.missingSubtitles.isEmpty }
                 group.addTask {
@@ -538,13 +591,32 @@ struct ArrWantedView: View {
         // Connection state is checked via VM's isConnected property
     }
 
-    private func reloadWantedMissing() async {
+    /// Switches list. Subtitles has no Cutoff Unmet list, so that scope falls
+    /// back to All rather than showing an empty screen.
+    private func showKind(_ newKind: ArrWantedKind) async {
+        guard newKind != kind else { return }
+        withAnimation {
+            kind = newKind
+            if newKind == .cutoffUnmet, scope == .subtitles { scope = .all }
+        }
+        selectionStore.selection = nil
         await withTaskGroup(of: Void.self) { group in
             if let sonarrViewModel, sonarrViewModel.isConnected {
-                group.addTask { await sonarrViewModel.loadWantedMissing() }
+                group.addTask { await sonarrViewModel.showWanted(newKind) }
             }
             if let radarrViewModel, radarrViewModel.isConnected {
-                group.addTask { await radarrViewModel.loadWantedMissing() }
+                group.addTask { await radarrViewModel.showWanted(newKind) }
+            }
+        }
+    }
+
+    private func reloadWanted() async {
+        await withTaskGroup(of: Void.self) { group in
+            if let sonarrViewModel, sonarrViewModel.isConnected {
+                group.addTask { await sonarrViewModel.loadWanted() }
+            }
+            if let radarrViewModel, radarrViewModel.isConnected {
+                group.addTask { await radarrViewModel.loadWanted() }
             }
             if let bazarrViewModel, bazarrViewModel.isConnected {
                 group.addTask {
@@ -556,6 +628,13 @@ struct ArrWantedView: View {
     }
 
     private var successMessageForAllMissingSearch: String {
+        if kind == .cutoffUnmet {
+            switch scope {
+            case .series: return "Upgrade searches sent for episodes below their cutoff."
+            case .movies: return "Upgrade searches sent for movies below their cutoff."
+            case .all, .subtitles: return "Upgrade searches sent for everything below its cutoff."
+            }
+        }
         switch scope {
         case .all:
             return "Searches sent for all missing series and movies."
@@ -857,6 +936,7 @@ private func wantedStatusChip(_ text: String, color: Color) -> some View {
 private extension View {
     @ViewBuilder
     func prominentSearchAllMissing(
+        _ title: String,
         isPresented: Bool,
         isLoading: Bool,
         isDisabled: Bool,
@@ -864,7 +944,7 @@ private extension View {
     ) -> some View {
         if isPresented {
             prominentBottomButton(
-                "Search All Missing",
+                LocalizedStringKey(title),
                 isLoading: isLoading,
                 isDisabled: isDisabled,
                 action: action

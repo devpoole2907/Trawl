@@ -311,6 +311,29 @@ extension SharedArrClient {
     }
 }
 
+/// Which of Sonarr's and Radarr's two Wanted lists to read. Both answer the same
+/// paged envelope of episodes or movies; only the path and the search command differ.
+nonisolated enum ArrWantedKind: String, CaseIterable, Hashable, Sendable {
+    /// Monitored and not downloaded.
+    case missing
+    /// Downloaded, but below the quality profile's cutoff, so still upgradable.
+    case cutoffUnmet
+
+    var path: String {
+        switch self {
+        case .missing: "/api/v3/wanted/missing"
+        case .cutoffUnmet: "/api/v3/wanted/cutoff"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .missing: "Missing"
+        case .cutoffUnmet: "Cutoff Unmet"
+        }
+    }
+}
+
 protocol ArrAPIIdentifiable {
     nonisolated var id: Int { get }
 }

@@ -69,6 +69,7 @@ struct SetupCheckFixDestinationView: View {
                     message: "Reconnect Seerr from Settings, then run the setup check again.",
                     systemImage: "network.slash"
                 )
+                .screenFillingListState()
             }
         case .cleanuparr:
             CleanuparrDashboardView()
@@ -82,6 +83,7 @@ struct SetupCheckFixDestinationView: View {
                     message: "Reconnect SABnzbd from Settings, then run the setup check again.",
                     systemImage: "network.slash"
                 )
+                .screenFillingListState()
             }
         }
     }

@@ -36,6 +36,7 @@ struct SeerrDashboardView: View {
                 listDetailPlaceholder("Select a Request", systemImage: "square.and.arrow.down.on.square")
             } else {
                 TrawlInitialLoadingView(label: "Loading Seerr requests")
+                    .screenFillingListState()
             }
         }
         // An approved request that never becomes a download is almost always Seerr

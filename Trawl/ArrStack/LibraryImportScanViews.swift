@@ -2119,6 +2119,7 @@ private struct LibraryImportIdentifySheet: View {
         Group {
             if viewModel.isLoadingLibrary {
                 TrawlInitialLoadingView(label: "Loading library")
+                    .screenFillingListState()
             } else if isAddingTheseItems {
                 VStack(spacing: 12) {
                     ProgressView()

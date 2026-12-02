@@ -47,6 +47,7 @@ struct UnifiedUserListView: View {
                 listDetailPlaceholder("Select a User", systemImage: "person.2")
             } else {
                 TrawlInitialLoadingView(label: "Loading users")
+                    .screenFillingListState()
             }
         }
         .task(id: seerrClientID) {

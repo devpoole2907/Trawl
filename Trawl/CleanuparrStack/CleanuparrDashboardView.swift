@@ -354,6 +354,7 @@ struct CleanuparrDashboardView: View {
             }
         } else if serviceManager.isConnecting || serviceManager.isRefreshing {
             TrawlInitialLoadingView(label: "Loading Cleanuparr")
+                .screenFillingListState()
         } else {
             listDetailPlaceholder("Cleanuparr Unavailable", systemImage: "exclamationmark.triangle")
         }

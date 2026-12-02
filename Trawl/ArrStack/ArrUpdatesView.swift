@@ -108,6 +108,7 @@ struct ArrUpdatesView: View {
                 serviceContent(for: instance)
             } else {
                 TrawlInitialLoadingView(label: "Loading updates")
+                    .screenFillingListState()
             }
         }
         .moreDestinationBackground(.updates)
@@ -198,6 +199,7 @@ struct ArrUpdatesView: View {
             }
         } else if isLoading || data == nil {
             TrawlInitialLoadingView(label: "Loading version history")
+                .screenFillingListState()
         } else if let error = data?.error {
             ServiceErrorView(
                 title: "Updates Unavailable",
@@ -205,6 +207,7 @@ struct ArrUpdatesView: View {
                 identity: instance.serviceType.serviceIdentity,
                 onRetry: { await viewModel.load(instance: instance, serviceManager: serviceManager) }
             )
+            .screenFillingListState()
         }
     }
 

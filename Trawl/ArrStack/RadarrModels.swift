@@ -469,6 +469,7 @@ enum RadarrCommand: String, Sendable {
     /// id 0 (it ignores `movieIds`) and fails with "Movie with ID 0 does not exist".
     case renameFiles = "RenameMovie"
     case missingMoviesSearch = "MissingMoviesSearch"
+    case cutoffUnmetMoviesSearch = "CutoffUnmetMoviesSearch"
     case rssSync = "RssSync"
     case backup = "Backup"
     case applicationUpdate = "ApplicationUpdate"
