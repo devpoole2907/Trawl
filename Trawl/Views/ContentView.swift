@@ -289,6 +289,9 @@ struct ContentView: View {
                     \.navigateToSetupCheck,
                     hSizeClass == .compact ? nil : { selectedTab = .setupCheck }
                 )
+                // On the sheet itself: the one inside the Downloads tab's content is
+                // never read, since a TabView's tabs don't speak for the sheet.
+                .presentationDragIndicator(.visible)
                 .navigationTransition(.zoom(sourceID: notificationSheetTransitionID, in: notificationTransitionNamespace))
                 // The zoom transition's vertical swipe competes with the sheet's
                 // native pull-down dismissal. Keep the other zoom gestures.

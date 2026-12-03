@@ -1,9 +1,83 @@
 #if os(iOS)
 import SwiftUI
 
+/// The hardware the island-style banner grows out of.
+///
+/// There is no public API for a screen's camera cutout, so this is read from the
+/// geometry the system does report. A top safe area of 59 or more is the centred
+/// Dynamic Island every recent iPhone has. The folded iPhone Duo's outer screen has
+/// a round camera in its top-right corner instead, above a status bar that runs
+/// down the right edge - its top safe area is small, so it used to get the plain
+/// banner. Open, the Duo's inner screen has no cutout and keeps the plain banner.
+enum CameraCutout: Equatable {
+    /// The centred pill. `topOffset` is where its top edge sits.
+    case island(topOffset: CGFloat)
+    /// A round camera; the rect is in the overlay's coordinates.
+    case punchHole(CGRect)
+
+    /// The folded Duo's outer screen in portrait, in points.
+    static let duoOuterScreen = CGSize(width: 466, height: 678)
+    /// Measured on the iPhone Duo simulator (iOS 27.1), outer screen, portrait.
+    static let duoPunchHole = CGRect(x: 399.7, y: 29.3, width: 36.6, height: 36.6)
+
+    static func detect(screenSize: CGSize, safeAreaTop: CGFloat) -> CameraCutout? {
+        if abs(screenSize.width - duoOuterScreen.width) < 1, abs(screenSize.height - duoOuterScreen.height) < 1 {
+            return .punchHole(duoPunchHole)
+        }
+        if safeAreaTop >= 59 {
+            return .island(topOffset: 11 + (safeAreaTop - 59))
+        }
+        return nil
+    }
+
+    var collapsedSize: CGSize {
+        switch self {
+        case .island: CGSize(width: 120, height: 36)
+        case .punchHole(let rect): rect.size
+        }
+    }
+
+    var top: CGFloat {
+        switch self {
+        case .island(let topOffset): topOffset
+        case .punchHole(let rect): rect.minY
+        }
+    }
+
+    /// The shape's top edge for a capsule `width` x `height` centred at `centreX`.
+    /// A centred island is always inside its pill. A corner camera sits under the
+    /// capsule's rounded end, and at the cutout's own top that end is cut away
+    /// just short of the camera, so a sliver of it showed outside the banner.
+    /// Lift the capsule just enough to keep the camera (plus a hairline) inside.
+    func top(width: CGFloat, height: CGFloat, centreX: CGFloat) -> CGFloat {
+        guard case .punchHole(let rect) = self else { return top }
+        let radius = min(width, height) / 2
+        let cornerCentreX = centreX + width / 2 - radius
+        let reach = radius - rect.width / 2 - Self.cameraMargin
+        let dx = abs(rect.midX - cornerCentreX)
+        // Too small to clear the margin (the first frames, when the shape is
+        // little bigger than the camera): line the end up with the camera.
+        let dy = reach > dx ? (reach * reach - dx * dx).squareRoot() : 0
+        // The end's centre may sit at most `dy` below the camera's.
+        return max(0, min(rect.minY, rect.midY + dy - radius))
+    }
+
+    private static let cameraMargin: CGFloat = 1.5
+
+    /// Where the shape's centre sits horizontally at `progress`, for a container
+    /// `width` wide. The island is centred throughout; a corner camera slides its
+    /// banner from the corner to the middle as it opens.
+    func centreX(progress: CGFloat, in width: CGFloat) -> CGFloat {
+        switch self {
+        case .island: width / 2
+        case .punchHole(let rect): rect.midX + (width / 2 - rect.midX) * progress
+        }
+    }
+}
+
 struct DynamicIslandNotificationToast: View {
     let notificationCenter: InAppNotificationCenter
-    let safeAreaTop: CGFloat
+    let cutout: CameraCutout
     let presentationChanged: (Bool) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -26,15 +100,17 @@ struct DynamicIslandNotificationToast: View {
                 max(measuredContentHeight, Self.minimumExpandedHeight),
                 Self.maximumExpandedHeight
             )
-            let collapsedWidth: CGFloat = 120
-            let collapsedHeight: CGFloat = 36
+            let collapsedWidth = cutout.collapsedSize.width
+            let collapsedHeight = cutout.collapsedSize.height
             let cappedProgress = max(min(presentationProgress, 1), 0)
             let layoutProgress = reduceMotion ? (cappedProgress > 0 ? 1 : 0) : cappedProgress
             let width = collapsedWidth + ((expandedWidth - collapsedWidth) * layoutProgress)
             let height = collapsedHeight + ((expandedHeight - collapsedHeight) * layoutProgress)
             let scaleX = reduceMotion ? 1 : width / expandedWidth
             let scaleY = reduceMotion ? 1 : height / expandedHeight
-            let topOffset = 11 + max(safeAreaTop - 59, 0)
+            let centreX = cutout.centreX(progress: layoutProgress, in: geometry.size.width)
+            let topOffset = cutout.top(width: width, height: height, centreX: centreX)
+            let leadingOffset = centreX - geometry.size.width / 2
             let isPresented = cappedProgress > 0
 
             ZStack {
@@ -52,7 +128,7 @@ struct DynamicIslandNotificationToast: View {
                         .scaleEffect(x: scaleX, y: scaleY)
                     }
                 }
-                .offset(y: topOffset)
+                .offset(x: leadingOffset, y: topOffset)
                 .animation(
                     reduceMotion ? .easeOut(duration: 0.15) : .linear(duration: 0.02).delay(isPresented ? 0 : 0.26)
                 ) { content in

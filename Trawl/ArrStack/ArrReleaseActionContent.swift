@@ -527,6 +527,20 @@ struct ArrInfoRowView: View {
         linkedSABJob: SABnzbdJob?,
         progress: Double
     ) -> [ArrReleaseInfoChip] {
+        // A finished download - every import issue, and anything waiting on its
+        // import - read "100%" next to "1.2 GB / 1.2 GB": two chips saying it was
+        // done. It shows its size; progress, speed and ETA are for downloads.
+        if progress >= 1 {
+            var chips: [ArrReleaseInfoChip] = []
+            if let size = queueTotalSize(for: item, linkedTorrent: linkedTorrent, linkedSABJob: linkedSABJob) {
+                chips.append(ArrReleaseInfoChip(size, color: .secondary))
+            }
+            if let protocolName = nonBlank(item.protocol_) {
+                chips.append(ArrReleaseInfoChip(protocolName.capitalized, color: .secondary))
+            }
+            return chips
+        }
+
         var chips: [ArrReleaseInfoChip] = [
             ArrReleaseInfoChip(
                 "\(Int(progress * 100))%",
@@ -569,6 +583,21 @@ struct ArrInfoRowView: View {
     private static func nonBlank(_ value: String?) -> String? {
         let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed?.isEmpty == false ? trimmed : nil
+    }
+
+    private static func queueTotalSize(
+        for item: ArrQueueItem,
+        linkedTorrent: Torrent?,
+        linkedSABJob: SABnzbdJob?
+    ) -> String? {
+        if let linkedTorrent, linkedTorrent.totalSize > 0 {
+            return ByteFormatter.format(bytes: linkedTorrent.totalSize)
+        }
+        if let linkedSABJob {
+            return linkedSABJob.totalBytes.map { ByteFormatter.format(bytes: $0) } ?? linkedSABJob.size
+        }
+        guard let size = item.size, size > 0 else { return nil }
+        return ByteFormatter.format(bytes: Int64(size))
     }
 
     private static func queueSizeChip(

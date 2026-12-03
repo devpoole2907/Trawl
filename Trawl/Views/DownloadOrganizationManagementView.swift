@@ -23,16 +23,8 @@ struct DownloadOrganizationManagementView: View {
 
     private var showsDetailPane: Bool { sidebarColumn != nil }
 
-    @ViewBuilder
     var body: some View {
-        if sidebarColumn == nil {
-            panes
-                .navigationDestination(for: DownloadOrganizationDestination.self) { destination in
-                    detail(for: destination)
-                }
-        } else {
-            panes
-        }
+        panes
     }
 
     private var panes: some View {
@@ -85,7 +77,15 @@ struct DownloadOrganizationManagementView: View {
         if showsDetailPane {
             label().tag(destination)
         } else {
-            NavigationLink(value: destination, label: label)
+            // A destination link, not `NavigationLink(value:)`. This screen is pushed
+            // onto More's stack, whose path is typed `[MoreDestination]`; a typed path
+            // silently drops a value of any other type, so value links to these three
+            // rows did nothing at all on iPhone. `NavigationValueTypeTests` guards it.
+            NavigationLink {
+                detail(for: destination)
+            } label: {
+                label()
+            }
         }
     }
 

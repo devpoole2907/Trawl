@@ -295,55 +295,76 @@ struct ImportIssueGroupHeader: View {
         }
     }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: group.cause.systemImage)
-                    .font(.title3)
-                    .foregroundStyle(tint)
-                    .frame(width: 34, height: 34)
-                    .background(tint.opacity(0.15), in: RoundedRectangle(cornerRadius: 9))
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(group.cause.title)
-                            .font(.headline)
-                        Spacer(minLength: 8)
-                        Text("\(group.items.count)")
-                            .font(.subheadline.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    }
-                    Text(scheduledText ?? group.cause.explanation)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .contentTransition(.opacity)
-                }
-            }
-
-            HStack(spacing: 8) {
-                if scheduled != nil {
-                    Button("Undo", action: onUndo)
-                        .buttonStyle(.bordered)
-                        .accessibilityIdentifier("issue-fix-undo-\(group.cause.rawValue)")
-                } else if isWorking {
-                    ProgressView().controlSize(.small)
-                } else {
-                    if let fixTitle {
-                        Button(fixTitle, action: onFix)
-                            .buttonStyle(.borderedProminent)
-                            .tint(group.cause == .alreadyHave ? .green : .accentColor)
-                            .accessibilityIdentifier("issue-fix-\(group.cause.rawValue)")
-                    }
-                    if group.cause == .path {
-                        Button("Path Mappings", action: onOpenPathMappings)
-                            .buttonStyle(.bordered)
-                            .accessibilityIdentifier("issue-path-mappings")
-                    }
-                }
-            }
-            .controlSize(.small)
-            .buttonBorderShape(.capsule)
+    /// What the fix button says about itself: removing and blocklisting are
+    /// destructive, checking again is not. "Remove" used to be green, which read
+    /// as the safe choice.
+    private var fixTint: Color {
+        switch group.cause.fix {
+        case .remove: .red
+        case .blocklistAndSearch: .orange
+        case .checkAgain, .none: .accentColor
         }
-        .padding(.vertical, 6)
+    }
+
+    var body: some View {
+        // The glyph sits in the same 20pt column, 12pt from the text, as the rows'
+        // service glyphs, so the header and its downloads share one text edge
+        // instead of a tile and a bare icon each starting their own.
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Image(systemName: group.cause.systemImage)
+                .font(.headline)
+                .foregroundStyle(tint)
+                .frame(width: 20)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(group.cause.title)
+                        .font(.headline)
+                    // A capsule beside the title, not a bare number at the far
+                    // edge, where it read as a stray digit.
+                    Text("\(group.items.count)")
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(tint)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(tint.opacity(0.15), in: .capsule)
+                        .accessibilityLabel("\(group.items.count) \(group.items.count == 1 ? "download" : "downloads")")
+                }
+                Text(scheduledText ?? group.cause.explanation)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .contentTransition(.opacity)
+
+                HStack(spacing: 8) {
+                    if scheduled != nil {
+                        Button("Undo", action: onUndo)
+                            .buttonStyle(.bordered)
+                            .accessibilityIdentifier("issue-fix-undo-\(group.cause.rawValue)")
+                    } else if isWorking {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        if let fixTitle {
+                            Button(fixTitle, action: onFix)
+                                .buttonStyle(.borderedProminent)
+                                .tint(fixTint)
+                                .accessibilityIdentifier("issue-fix-\(group.cause.rawValue)")
+                        }
+                        if group.cause == .path {
+                            Button("Path Mappings", action: onOpenPathMappings)
+                                .buttonStyle(.bordered)
+                                .accessibilityIdentifier("issue-path-mappings")
+                        }
+                    }
+                }
+                .controlSize(.small)
+                .buttonBorderShape(.capsule)
+                .padding(.top, 2)
+            }
+        }
+        // Room above each cause so the groups read as groups; the plain list has
+        // no section spacing of its own.
+        .padding(.top, 14)
+        .padding(.bottom, 4)
         .animation(.snappy, value: scheduled)
         .animation(.snappy, value: isWorking)
         .accessibilityElement(children: .contain)

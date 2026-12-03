@@ -777,9 +777,9 @@ struct DownloadsView: View {
             sabActiveJobs: sabnzbdServiceManager.activeJobs,
             sabHistoryJobs: sabnzbdServiceManager.historyJobs,
             sabRevision: sabnzbdServiceManager.queueRevision,
-            torrentsRevision: syncService.torrentsRevision
+            torrentsRevision: syncService.torrentsRevision,
+            sortedBy: sortOrder
         )
-        .sortedByDownloadOrder(sortOrder)
     }
 
     /// Download ids currently sitting in more than one Arr instance's queue.
@@ -988,6 +988,9 @@ struct DownloadsView: View {
                 )
                 .selectionDisabled(true)
                 .listRowBackground(Color.clear)
+                // A header, not a row: no hairline above it (the end of the last
+                // group) or below it (as if it were the first download).
+                .listRowSeparator(.hidden)
 
                 let isExpanded = expandedIssueCauses.contains(group.cause)
                 let shown = isExpanded ? group.items : Array(group.items.prefix(Self.collapsedIssueRowCount))

@@ -75,10 +75,10 @@ struct InAppNotificationWindowOverlay: View {
 
             Color.clear
                 .overlay(alignment: .top) {
-                    if supportsDynamicIsland(safeAreaTop: safeAreaTop) {
+                    if let cutout = CameraCutout.detect(screenSize: geometry.size, safeAreaTop: safeAreaTop) {
                         DynamicIslandNotificationToast(
                             notificationCenter: notificationCenter,
-                            safeAreaTop: safeAreaTop,
+                            cutout: cutout,
                             presentationChanged: dynamicIslandPresentationChanged
                         )
                     } else if let banner = notificationCenter.currentBanner {
@@ -106,10 +106,6 @@ struct InAppNotificationWindowOverlay: View {
         }
         .ignoresSafeArea()
         .animation(.spring(response: 0.34, dampingFraction: 0.86), value: notificationCenter.currentBanner)
-    }
-
-    private func supportsDynamicIsland(safeAreaTop: CGFloat) -> Bool {
-        safeAreaTop >= 59
     }
 
     private func effectiveSafeAreaTop(_ geometrySafeAreaTop: CGFloat) -> CGFloat {

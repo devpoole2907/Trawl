@@ -187,6 +187,26 @@ final class LibraryTabJourneyUITests: XCTestCase {
         XCTAssertTrue(openDestination(.indexers, in: app), "A row in a folded section should still be reachable.")
     }
 
+    /// More's stack is typed `[MoreDestination]`, and these rows used to be
+    /// `NavigationLink(value:)`s of another type: they highlighted and pushed
+    /// nothing. `NavigationValueTypeTests` guards the cause; this guards the screen.
+    @MainActor
+    func testCategoriesTagsAndScriptsRowsPush() async throws {
+        let app = try await launch()
+        XCTAssertTrue(openDestination(.downloadOrganization, in: app), "Categories, Tags & Scripts should open from More.")
+        for title in ["Categories", "Tags", "Scripts"] {
+            let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 10), "\(title) should be a row.")
+            XCTAssertTrue(tapWhenPossible(row))
+            XCTAssertTrue(
+                app.navigationBars[title].waitForExistence(timeout: 10),
+                "Tapping \(title) should push its screen. \(app.debugDescription)"
+            )
+            app.navigationBars[title].buttons.firstMatch.tap()
+            XCTAssertTrue(row.waitForExistence(timeout: 10), "Back should return to the list.")
+        }
+    }
+
     // MARK: - Downloads
 
     @MainActor

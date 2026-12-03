@@ -204,6 +204,39 @@ struct SABnzbdDecodingTests {
         #expect(sabJobs.map(\.id) == ["completed-job"])
     }
 
+    /// `DownloadsView.items` is read about twenty times per update. The sort used
+    /// to run on each read, outside the cache; it now runs once per data change, so
+    /// the cache has to answer for the sort order too.
+    @Test("Downloads sorts inside its cache, and a new sort order is not served stale")
+    @MainActor
+    func downloadsSortsInsideItsCache() throws {
+        func slot(_ id: String, _ name: String, size: String) throws -> SABnzbdJob {
+            let json = #"{"nzo_id": "\#(id)", "name": "\#(name)", "status": "Completed", "size": "\#(size)", "completed": 1700000000}"#
+            return SABnzbdJob(historySlot: try Self.decoder.decode(SABnzbdHistorySlot.self, from: Data(json.utf8)))
+        }
+        let jobs = [try slot("b", "Bravo", size: "1 GB"), try slot("a", "Alpha", size: "9 GB"), try slot("c", "Charlie", size: "4 GB")]
+        let model = DownloadsViewModel()
+        func ids(_ order: DownloadSortCriterion) -> [String] {
+            model.items(
+                for: .completed,
+                serviceManager: ArrServiceManager(),
+                torrents: [:],
+                sabActiveJobs: [],
+                sabHistoryJobs: jobs,
+                sabRevision: 1,
+                torrentsRevision: 1,
+                sortedBy: order
+            ).compactMap { item -> String? in
+                guard case .sab(let job) = item else { return nil }
+                return job.id
+            }
+        }
+        #expect(ids(.name) == ["a", "b", "c"])
+        // Same data, same revisions: only the sort order changed.
+        #expect(ids(.size) == ["a", "c", "b"])
+        #expect(ids(.name) == ["a", "b", "c"])
+    }
+
     @Test("SABnzbd Completion Detection Skips Baseline And Announces Transitions")
     func sabnzbdCompletionDetectionSkipsBaselineAndAnnouncesTransitions() throws {
         let unpackingJSON = """

@@ -105,6 +105,7 @@ enum TrawlDestination: CaseIterable {
     case linkedApplications
     case remotePaths
     case cleanuparr
+    case downloadOrganization
     case rootFolders
     case qualityProfiles
     case qualityDefinitions
@@ -148,6 +149,7 @@ enum TrawlDestination: CaseIterable {
         case .linkedApplications: "Linked Applications"
         case .remotePaths: "Remote Path Mappings"
         case .cleanuparr: "Cleanuparr"
+        case .downloadOrganization: "Categories, Tags & Scripts"
         case .rootFolders: "Root Folders"
         case .qualityProfiles: "Quality Profiles"
         case .qualityDefinitions: "Quality Definitions"
@@ -195,6 +197,7 @@ enum TrawlDestination: CaseIterable {
         case .linkedApplications: "nav.linkedApplications"
         case .remotePaths: "nav.remotePaths"
         case .cleanuparr: "nav.cleanuparr"
+        case .downloadOrganization: "nav.downloadOrganization"
         case .rootFolders: "nav.rootFolders"
         case .qualityProfiles: "nav.qualityProfiles"
         case .qualityDefinitions: "nav.qualityDefinitions"
@@ -223,7 +226,7 @@ enum TrawlDestination: CaseIterable {
             "Media Server"
         case .indexers, .downloadClients, .linkedApplications, .remotePaths, .cleanuparr, .automation:
             "Integrations"
-        case .rootFolders, .qualityProfiles, .qualityDefinitions, .naming, .libraryImport, .manualImport, .subtitles, .libraryManagement:
+        case .downloadOrganization, .rootFolders, .qualityProfiles, .qualityDefinitions, .naming, .libraryImport, .manualImport, .subtitles, .libraryManagement:
             "Management"
         case .setupCheck, .health, .tasks, .logs, .diskSpace, .updates, .backups, .settings, .system:
             "System"
@@ -252,7 +255,7 @@ enum TrawlDestination: CaseIterable {
         case .indexers, .downloadClients,
              .linkedApplications, .remotePaths, .cleanuparr, .tasks:
             .automation
-        case .rootFolders, .qualityProfiles, .qualityDefinitions, .naming, .libraryImport, .manualImport, .subtitles:
+        case .downloadOrganization, .rootFolders, .qualityProfiles, .qualityDefinitions, .naming, .libraryImport, .manualImport, .subtitles:
             .libraryManagement
         case .setupCheck, .health, .logs, .diskSpace, .updates, .backups:
             .system

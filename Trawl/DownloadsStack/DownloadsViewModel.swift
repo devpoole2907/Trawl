@@ -140,6 +140,7 @@ final class DownloadsViewModel {
         let sabRevision: Int
         let torrentsRevision: Int
         let suppressedKeys: Int
+        let sortOrder: DownloadSortCriterion?
     }
 
     @ObservationIgnored private var cachedItemsKey: ItemsCacheKey?
@@ -153,7 +154,8 @@ final class DownloadsViewModel {
         sabActiveJobs: [SABnzbdJob],
         sabHistoryJobs: [SABnzbdJob],
         sabRevision: Int,
-        torrentsRevision: Int
+        torrentsRevision: Int,
+        sortedBy sortOrder: DownloadSortCriterion? = nil
     ) -> [DownloadListItem] {
         // Read on every call, hit or miss, so the caller stays subscribed to the
         // things that invalidate this. A cache that skipped these reads would stop
@@ -165,10 +167,15 @@ final class DownloadsViewModel {
             queueRevision: serviceManager.queueRevision,
             sabRevision: sabRevision,
             torrentsRevision: torrentsRevision,
-            suppressedKeys: removedQueueItemKeys.count
+            suppressedKeys: removedQueueItemKeys.count,
+            sortOrder: sortOrder
         )
         if cachedItemsKey == key { return cachedItems }
-        let result = computeItems(
+        // Sorted inside the cache. Sorting the cached rows on the way out ran the
+        // whole sort - and, for History, an event-name formatter per row - on every
+        // one of the ~20 reads of `DownloadsView.items` per update; Instruments on
+        // device showed 350 ms stalls while sitting on History.
+        let unsorted = computeItems(
             for: section,
             scope: scope,
             serviceManager: serviceManager,
@@ -176,6 +183,7 @@ final class DownloadsViewModel {
             sabActiveJobs: sabActiveJobs,
             sabHistoryJobs: sabHistoryJobs
         )
+        let result = sortOrder.map { unsorted.sortedByDownloadOrder($0) } ?? unsorted
         cachedItemsKey = key
         cachedItems = result
         return result
@@ -228,7 +236,8 @@ final class DownloadsViewModel {
             queueRevision: serviceManager.queueRevision,
             sabRevision: sabRevision,
             torrentsRevision: torrentsRevision,
-            suppressedKeys: removedQueueItemKeys.count
+            suppressedKeys: removedQueueItemKeys.count,
+            sortOrder: nil
         )
         if cachedNonEmptyKey == key { return cachedNonEmpty }
         let result = Set(candidates.filter { section in
