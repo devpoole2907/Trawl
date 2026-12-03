@@ -700,6 +700,9 @@ struct ContentView: View {
             // `searchTabActivatesSearch()` on the TabView below.
             Tab(value: RootTab.search, role: .search) {
                 searchRoot(services: services)
+                    #if os(iOS)
+                    .searchTabCloseStaysOnSearch()
+                    #endif
             } label: {
                 Label("Search", systemImage: "magnifyingglass")
                     .accessibilityIdentifier(RootTab.search.navigationIdentifier)
@@ -2109,7 +2112,8 @@ private extension View {
     /// search field at the bottom of the screen, as it did on iOS 26: the
     /// screen's own field shows at the top under its title instead. Linking
     /// search activation to the tab's selection brings the bottom field back,
-    /// with the keyboard up and a close button that returns to the previous tab.
+    /// with the keyboard up. Its close button would return to the previous tab;
+    /// `searchTabCloseStaysOnSearch()` on the tab's content keeps it on Search.
     /// iOS 26 keeps its default, which already shows the bottom field.
     @ViewBuilder
     func searchTabActivatesSearch() -> some View {

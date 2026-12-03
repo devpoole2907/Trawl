@@ -131,6 +131,49 @@ final class NavigationSmokeWalkUITests: XCTestCase {
     /// are sidebar rows, so opening one *replaces* the content column and there is no
     /// back button to press - leaving means selecting something else. The invariant
     /// under test is the same in both: you can get there, and you can get back.
+    /// On iOS 27 the bottom search field's close button reached the tab bar as a
+    /// tap on the previous tab, so closing search threw the user out of Search.
+    /// It has to close search and nothing else, as it does on iOS 26
+    /// (`SearchTabCloseGuard`). The phone's tab bar only: the sidebar has no
+    /// Search tab to leave.
+    @MainActor
+    func testClosingSearchStaysOnTheSearchTab() async throws {
+        guard !TrawlChrome.isSidebar else { return }
+        let sonarr = try await SonarrFixtureServer(seriesJSON: #"[{"id":1,"title":"Smoke Walk Series"}]"#)
+        sonarrServer = sonarr
+        let app = launchApp(sonarr: sonarr, sabnzbd: nil)
+        waitForRootChrome(app)
+
+        XCTAssertTrue(openDestination(.search, in: app), "Screen: Search should be reachable.")
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(in: app, timeout: 10), "Search should show its field.")
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 3) {
+            // iOS 26 opens the tab without focusing the field.
+            field.tap()
+        }
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10), "Search should be active, keyboard up.")
+
+        let close = app.buttons["Close"].firstMatch
+        XCTAssertTrue(
+            close.waitForExistence(in: app, timeout: 5),
+            "The active search field should offer its close button. \(app.debugDescription)"
+        )
+        close.tap()
+
+        XCTAssertTrue(
+            app.keyboards.firstMatch.waitForNonExistence(timeout: 10),
+            "Closing search should put the keyboard away."
+        )
+        XCTAssertTrue(
+            app.navigationBars["Search"].waitForExistence(timeout: 10),
+            "Closing search should leave the Search screen up, not return to the previous tab."
+        )
+        XCTAssertFalse(
+            app.staticTexts["Smoke Walk Series"].exists,
+            "The Library tab the user came from should not be showing."
+        )
+    }
+
     @MainActor
     func testEveryHubDestinationOpensAndCanBeLeft() async throws {
         // The one method in this suite that also seeds Jellyfin. Two of the
