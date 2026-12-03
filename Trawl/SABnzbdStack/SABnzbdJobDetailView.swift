@@ -90,7 +90,7 @@ struct SABnzbdJobDetailView: View {
                 .scrollableUnavailableState()
             }
         }
-        .navigationTitle(job?.name ?? fallbackName ?? "SABnzbd Job")
+        .trawlCentralHeaderNavigationTitle(job?.name ?? fallbackName ?? "SABnzbd Job")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -100,10 +100,14 @@ struct SABnzbdJobDetailView: View {
                 // A split view has one window toolbar on macOS. Separate this
                 // detail action from the list column's toolbar group.
                 ToolbarSpacer(.flexible, placement: .primaryAction)
-                #endif
                 ToolbarItem(placement: .primaryAction) {
                     actionsMenu(for: job)
                 }
+                #else
+                ToolbarItem(placement: .automatic) {
+                    actionsMenu(for: job)
+                }
+                #endif
             }
         }
         .refreshable { await serviceManager.refresh() }
@@ -122,10 +126,13 @@ struct SABnzbdJobDetailView: View {
 
     @ViewBuilder
     private func content(for job: SABnzbdJob) -> some View {
-        List {
+        // The same shape as `TorrentDetailView`: a `Form` so the Mac's grouped style
+        // reaches it, the shared centred header, then glyph-headed sections.
+        Form {
             Section { header(for: job) }
+                .listRowBackground(Color.clear)
 
-            Section("Transfer") {
+            Section {
                 SABnzbdDetailInfoRow(label: "Progress", value: "\(Int(job.progress * 100))%")
                 SABnzbdDetailInfoRow(label: "Size", value: job.size)
                 if let remaining = job.sizeRemaining, !remaining.isEmpty {
@@ -143,9 +150,11 @@ struct SABnzbdJobDetailView: View {
                 if let slot = historySlot, slot.postProcessingTime > 0 {
                     SABnzbdDetailInfoRow(label: "Post-Processing", value: durationText(slot.postProcessingTime))
                 }
+            } header: {
+                sectionHeader("Transfer", systemImage: "arrow.down.circle")
             }
 
-            Section("Details") {
+            Section {
                 SABnzbdDetailInfoRow(label: "Status", value: job.status)
                 SABnzbdDetailInfoRow(label: "Source", value: job.source == .queue ? "Queue" : "History")
                 if let category = job.category, !category.isEmpty {
@@ -177,19 +186,23 @@ struct SABnzbdJobDetailView: View {
                 if let completedAt = job.completedAt {
                     SABnzbdDetailInfoRow(label: "Completed", value: dateText(completedAt))
                 }
+            } header: {
+                sectionHeader("Info", systemImage: "info.circle")
             }
 
             if let failureMessage = job.failureMessage, !failureMessage.isEmpty {
-                Section("Failure") {
+                Section {
                     Label(failureMessage, systemImage: "xmark.circle.fill")
                         .font(.subheadline)
                         .foregroundStyle(.red)
                         .textSelection(.enabled)
+                } header: {
+                    sectionHeader("Failure", systemImage: "exclamationmark.triangle")
                 }
             }
 
             if let slot = historySlot, !slot.stageLog.isEmpty {
-                Section("Stages") {
+                Section {
                     ForEach(Array(slot.stageLog.enumerated()), id: \.offset) { _, stage in
                         VStack(alignment: .leading, spacing: 4) {
                             Text(stage.name)
@@ -201,6 +214,8 @@ struct SABnzbdJobDetailView: View {
                             }
                         }
                     }
+                } header: {
+                    sectionHeader("Stages", systemImage: "list.bullet")
                 }
             }
 
@@ -214,55 +229,83 @@ struct SABnzbdJobDetailView: View {
                 )
             }
         }
+        .serviceSettingsFormStyle()
         #if os(iOS)
         .listStyle(.insetGrouped)
-        #else
-        .listStyle(.inset)
         #endif
     }
 
-    @ViewBuilder
+    /// The opening `TorrentDetailView` and the other non-media detail screens use:
+    /// name, where it is filed and its state centred above the fields, then the
+    /// job's own progress directly under them.
     private func header(for job: SABnzbdJob) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(job.name)
-                .font(.headline)
-                .textSelection(.enabled)
+        VStack(spacing: 14) {
+            TrawlEntityHeader(
+                title: job.name,
+                subtitle: headerSubtitle(for: job),
+                systemImage: job.normalizedStatus.systemImage,
+                tint: job.normalizedStatus.color,
+                badges: headerBadges(for: job)
+            )
 
-            HStack(spacing: 8) {
-                Image(systemName: job.normalizedStatus.systemImage)
-                    .foregroundStyle(job.normalizedStatus.color)
-                Text(job.normalizedStatus.displayName)
-                    .font(.subheadline)
-                    .foregroundStyle(job.normalizedStatus.color)
-                if job.isPostProcessing {
-                    Text("Post-Processing")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.purple)
+            VStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    ProgressView(value: job.progress)
+                        .tint(job.normalizedStatus.color)
+                    Text("\(Int(job.progress * 100))%")
+                        .font(.caption.bold())
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                        .fixedSize()
                 }
-                Spacer()
-                if let eta = activeTimeRemaining(for: job) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "clock")
-                            .accessibilityHidden(true)
-                        Text(eta)
+
+                HStack(spacing: 12) {
+                    if let eta = activeTimeRemaining(for: job) {
+                        HStack(spacing: 3) {
+                            Image(systemName: "clock")
+                            Text(eta)
+                        }
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                     }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+
+                    Spacer()
+
+                    Text(sizeSummary(for: job))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
-
-            ProgressView(value: job.progress)
-                .tint(job.normalizedStatus.color)
-
-            HStack(spacing: 6) {
-                Text("\(Int(job.progress * 100))%")
-                Text("·")
-                Text(sizeSummary(for: job))
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
         }
-        .padding(.vertical, 4)
+    }
+
+    /// State first, then post-processing and the category - the same order as the
+    /// torrent header's state, category and tags.
+    private func headerBadges(for job: SABnzbdJob) -> [ArrDetailBadge] {
+        let status = job.normalizedStatus
+        var badges = [ArrDetailBadge(icon: status.systemImage, label: status.displayName, color: status.color)]
+        if job.isPostProcessing {
+            badges.append(ArrDetailBadge(icon: "gearshape.2", label: "Post-Processing", color: .purple))
+        }
+        if let category = job.category, !category.isEmpty {
+            badges.append(ArrDetailBadge(icon: "folder", label: category, color: .secondary))
+        }
+        return badges
+    }
+
+    /// Where the finished job landed, when SABnzbd has said; otherwise which list
+    /// it is in.
+    private func headerSubtitle(for job: SABnzbdJob) -> String {
+        if let slot = historySlot, let storage = storagePath(for: slot) { return storage }
+        return job.source == .queue ? "SABnzbd Queue" : "SABnzbd History"
+    }
+
+    /// Section headings carry their own glyph, as on `TorrentDetailView`.
+    private func sectionHeader(_ title: String, systemImage: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: systemImage)
+            Text(title)
+        }
     }
 
     @ViewBuilder
