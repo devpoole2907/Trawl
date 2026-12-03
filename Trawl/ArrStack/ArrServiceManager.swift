@@ -1365,6 +1365,11 @@ final class ArrServiceManager {
         async let s = fanOutQueueSnapshots(sonarr, existingHistory: sonarrHistory)
         async let r = fanOutQueueSnapshots(radarr, existingHistory: radarrHistory)
         let (sv, rv) = await (s, r)
+        // Backgrounding stops the poller and a closed sheet ends its pull to
+        // refresh, both mid-request. Every fetch then throws CancellationError,
+        // which is not a server failing: keep the rows and history on screen and
+        // the error as it was, and leave the backoff alone.
+        guard !Task.isCancelled else { return }
         // Compared at the call site, deliberately. A generic `assign(&x, v)` helper
         // does not work here: passing an `@Observable` property `inout` performs a
         // get *and* a set, so the registrar fires the mutation even when the value

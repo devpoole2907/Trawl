@@ -307,9 +307,8 @@ struct ImportIssueGroupHeader: View {
     }
 
     var body: some View {
-        // The glyph sits in the same 20pt column, 12pt from the text, as the rows'
-        // service glyphs, so the header and its downloads share one text edge
-        // instead of a tile and a bare icon each starting their own.
+        // The glyph keeps a 20pt column, 12pt from the text, like the rows'
+        // service glyphs.
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Image(systemName: group.cause.systemImage)
                 .font(.headline)
@@ -361,9 +360,19 @@ struct ImportIssueGroupHeader: View {
                 .padding(.top, 2)
             }
         }
+        // A tinted card, so the cause reads as the heading of the downloads under
+        // it. Drawn bare, in the rows' own columns, it looked like one more row
+        // and nobody could tell it was a heading.
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(tint.opacity(0.1), in: .rect(cornerRadius: 20))
+        .overlay {
+            RoundedRectangle(cornerRadius: 20)
+                .strokeBorder(tint.opacity(0.25), lineWidth: 1)
+        }
         // Room above each cause so the groups read as groups; the plain list has
         // no section spacing of its own.
-        .padding(.top, 14)
+        .padding(.top, 12)
         .padding(.bottom, 4)
         .animation(.snappy, value: scheduled)
         .animation(.snappy, value: isWorking)

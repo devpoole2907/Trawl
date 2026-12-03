@@ -1,5 +1,6 @@
 #if os(iOS)
 import SwiftUI
+import UIKit
 
 /// The hardware the island-style banner grows out of.
 ///
@@ -21,13 +22,28 @@ enum CameraCutout: Equatable {
     static let duoPunchHole = CGRect(x: 399.7, y: 29.3, width: 36.6, height: 36.6)
 
     static func detect(screenSize: CGSize, safeAreaTop: CGFloat) -> CameraCutout? {
-        if abs(screenSize.width - duoOuterScreen.width) < 1, abs(screenSize.height - duoOuterScreen.height) < 1 {
+        if isDuoOuterScreen(screenSize) {
             return .punchHole(duoPunchHole)
         }
         if safeAreaTop >= 59 {
             return .island(topOffset: 11 + (safeAreaTop - 59))
         }
         return nil
+    }
+
+    /// Whether `screenSize` is the folded Duo's outer screen. Its toolbar buttons
+    /// sit in a rail down the right edge, so the navigation bar is left nearly
+    /// empty and a `.principal` title drifts to the middle.
+    static func isDuoOuterScreen(_ screenSize: CGSize) -> Bool {
+        abs(screenSize.width - duoOuterScreen.width) < 1 && abs(screenSize.height - duoOuterScreen.height) < 1
+    }
+
+    /// The foreground scene's screen, for views that have no window geometry of
+    /// their own to hand (a sheet is smaller than its screen).
+    @MainActor static var currentScreenSize: CGSize? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+        return scene?.screen.bounds.size
     }
 
     var collapsedSize: CGSize {

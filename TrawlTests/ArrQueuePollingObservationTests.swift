@@ -140,4 +140,43 @@ struct ArrQueuePollingObservationTests {
             #expect(manager.radarrQueue.count == 2)
         }
     }
+
+    /// Sending the app to the background stops the poller, and closing a sheet ends
+    /// its pull-to-refresh; either cancels a refresh that is already on the wire.
+    /// That cancellation used to land as one "CancellationError" line per server
+    /// under "Arr Queue Unavailable", with every queue row and the history wiped,
+    /// although nothing had failed.
+    @Test("A cancelled refresh keeps the queue and reports no error")
+    func cancelledRefreshKeepsWhatItHad() async throws {
+        let server = try await DualInstanceRadarrServer(label: "queue-cancel", movies: "[]")
+        defer { server.stop() }
+        server.queueBody = Self.queueJSON(ids: [1, 2])
+
+        try await connected(to: server) { manager in
+            await manager.refreshQueues()
+            #expect(manager.radarrQueue.count == 2)
+            #expect(manager.queueError == nil)
+
+            let (held, heldContinuation) = AsyncStream<Void>.makeStream()
+            server.queueRequestHeld = { heldContinuation.yield() }
+            server.holdsQueueRequests = true
+
+            let refresh = Task { await manager.refreshQueues() }
+            // The barrier: the queue request has reached the server and is waiting.
+            var arrivals = held.makeAsyncIterator()
+            _ = await arrivals.next()
+            refresh.cancel()
+            await refresh.value
+
+            #expect(manager.queueError == nil, "A cancelled refresh is not a failed server.")
+            #expect(manager.radarrQueue.count == 2, "Cancelling must not wipe the queue already on screen.")
+
+            // And the next ordinary poll still runs and lands.
+            server.holdsQueueRequests = false
+            server.queueBody = Self.queueJSON(ids: [1, 2, 3])
+            await manager.refreshQueues()
+            #expect(manager.radarrQueue.count == 3)
+            #expect(manager.queueError == nil)
+        }
+    }
 }

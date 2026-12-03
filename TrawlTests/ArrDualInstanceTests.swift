@@ -1304,6 +1304,16 @@ final class DualInstanceRadarrServer: @unchecked Sendable {
     }
     private var _queueBody = #"{"page":1,"pageSize":100,"totalRecords":0,"records":[]}"#
 
+    /// While set, `GET /api/v3/queue` is received but never answered, so a test can
+    /// act on a refresh that is provably in flight. `queueRequestHeld` fires once per
+    /// held request; `stop()` drops the held connections.
+    var holdsQueueRequests: Bool {
+        get { lock.lock(); defer { lock.unlock() }; return _holdsQueueRequests }
+        set { lock.lock(); _holdsQueueRequests = newValue; lock.unlock() }
+    }
+    private var _holdsQueueRequests = false
+    nonisolated(unsafe) var queueRequestHeld: (@Sendable () -> Void)?
+
     init(
         label: String,
         movies: String,
@@ -1404,6 +1414,11 @@ final class DualInstanceRadarrServer: @unchecked Sendable {
             }
             if request.method == "PUT" { self.puts.append((request.path, request.body)) }
             self.lock.unlock()
+
+            if request.method == "GET", request.path == "/api/v3/queue", self.holdsQueueRequests {
+                self.queueRequestHeld?()
+                return
+            }
 
             let body: String
             switch (request.method, request.path) {

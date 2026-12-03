@@ -350,7 +350,11 @@ struct DownloadsView: View {
         #if os(macOS)
         detailSelection != nil
         #else
-        detailSelection != nil || !TrawlTitleMenu<Int, EmptyView>.prefersPrincipalSlot(barWidth: titleBarWidth)
+        // The folded Duo moves the trailing buttons to a side rail, so the
+        // leading slot competes with nothing and `.principal` would centre.
+        detailSelection != nil
+            || !TrawlTitleMenu<Int, EmptyView>.prefersPrincipalSlot(barWidth: titleBarWidth)
+            || CameraCutout.currentScreenSize.map(CameraCutout.isDuoOuterScreen) == true
         #endif
     }
 
@@ -991,6 +995,7 @@ struct DownloadsView: View {
                 // A header, not a row: no hairline above it (the end of the last
                 // group) or below it (as if it were the first download).
                 .listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
 
                 let isExpanded = expandedIssueCauses.contains(group.cause)
                 let shown = isExpanded ? group.items : Array(group.items.prefix(Self.collapsedIssueRowCount))

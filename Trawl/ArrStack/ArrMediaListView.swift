@@ -474,6 +474,7 @@ where Item: Identifiable & JellyfinMatchable & Equatable & ArrMergeableLibraryIt
         detailSelection != nil
             || libraryScope != nil
             || !TrawlTitleMenu<Int, EmptyView>.prefersPrincipalSlot(barWidth: titleBarWidth)
+            || CameraCutout.currentScreenSize.map(CameraCutout.isDuoOuterScreen) == true
         #endif
     }
 
