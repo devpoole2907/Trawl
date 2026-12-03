@@ -974,6 +974,9 @@ struct RecentNotificationsSheet: View {
                 Tab(NotificationSheetTab.downloads.rawValue, systemImage: NotificationSheetTab.downloads.systemImage, value: NotificationSheetTab.downloads) {
                     NavigationStack {
                         downloadsContent
+                            // Downloads brings its own toolbar and draws the X at
+                            // the end of it; see `DownloadsView.closeSheet`.
+                            .environment(\.downloadsSheetClose) { dismiss() }
                     }
                     #if os(iOS)
                     .presentationDetents([.medium, .large])
@@ -994,12 +997,6 @@ struct RecentNotificationsSheet: View {
     }
 
     private func sectionShell(_ tab: NotificationSheetTab) -> some View {
-        #if os(macOS)
-        let showsClose = true
-        #else
-        let showsClose = false
-        #endif
-
         return AppSheetShell(
             title: tab.rawValue,
             subtitle: subtitle(for: tab),
@@ -1011,7 +1008,16 @@ struct RecentNotificationsSheet: View {
                 "xmark"
                 #endif
             }(),
-            showsCancel: showsClose,
+            // The Mac gets the shell's Close. On iOS the shell would put it in the
+            // leading slot, which the inline large title already fills, so it fell
+            // into the overflow menu; `sheetCloseButton` puts it trailing instead.
+            showsCancel: {
+                #if os(macOS)
+                true
+                #else
+                false
+                #endif
+            }(),
             usesInlineLargeTitle: true,
             minContentHeight: 520,
             detents: [.medium, .large],
@@ -1055,10 +1061,25 @@ struct RecentNotificationsSheet: View {
                         }
                     }
                 }
+
+                sheetCloseButton
             }
             #endif
         }
     }
+
+    #if os(iOS)
+    /// The sheet's X, last in the trailing group on every tab. Not
+    /// `.cancellationAction`: these tabs title themselves inline-large on the
+    /// leading side, and iOS moved a leading close button into the overflow menu.
+    @ToolbarContentBuilder
+    private var sheetCloseButton: some ToolbarContent {
+        ToolbarSpacer(.fixed, placement: .topBarTrailing)
+        ToolbarItem(placement: .topBarTrailing) {
+            Button("Close", systemImage: "xmark") { dismiss() }
+        }
+    }
+    #endif
 
     // MARK: - Actions Segment
 

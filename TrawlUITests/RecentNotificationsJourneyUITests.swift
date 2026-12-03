@@ -127,10 +127,9 @@ final class RecentNotificationsJourneyUITests: XCTestCase {
         XCTAssertTrue(tapWhenHittable(clearConfirmation.buttons["Clear"], in: app, timeout: 5))
         XCTAssertTrue(app.staticTexts["No Notifications Yet"].waitForExistence(timeout: 10))
         XCTAssertFalse(rescanEntry.exists)
-        #if os(macOS)
+        // Every platform has a close button now, not only the Mac.
         XCTAssertTrue(tapWhenHittable(alerts.buttons["Close"], in: app, timeout: 5))
         XCTAssertTrue(alerts.waitForNonExistence(timeout: 5))
-        #endif
     }
 
     @discardableResult

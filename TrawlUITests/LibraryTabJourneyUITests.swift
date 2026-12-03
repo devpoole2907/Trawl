@@ -235,6 +235,16 @@ final class LibraryTabJourneyUITests: XCTestCase {
         )
         XCTAssertTrue(app.tabBars.buttons["Alerts"].exists)
         XCTAssertTrue(app.tabBars.buttons["Actions"].exists)
+
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "downloads-sheet-close"
+        shot.lifetime = .keepAlways
+        add(shot)
+
+        // Downloads brings its own toolbar, so its close button is added separately
+        // from the other tabs' and needs its own check.
+        XCTAssertTrue(tapWhenPossible(app.buttons["Close"]), "Downloads in the sheet should have a close button.")
+        XCTAssertTrue(downloadsTab.waitForNonExistence(timeout: 5), "Close should dismiss the sheet.")
     }
 
     @MainActor

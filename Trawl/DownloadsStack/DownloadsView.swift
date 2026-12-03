@@ -84,6 +84,10 @@ struct DownloadsView: View {
     @Query private var sabnzbdProfiles: [SABnzbdServiceProfile]
 
     @Environment(\.setTabChromeHidden) private var setTabChromeHidden
+    /// Set by the notifications sheet, which hosts Downloads on iPhone. The X is
+    /// drawn here, last in this screen's own trailing items: attached from outside,
+    /// SwiftUI put it ahead of them, grouped with Add Download.
+    @Environment(\.downloadsSheetClose) private var closeSheet
     private let session: DownloadsViewSession
     @Bindable private var viewModel: DownloadsViewModel
     /// The screen's width, which decides the title menu's slot - see `titleMenuPlacement`.
@@ -503,6 +507,13 @@ struct DownloadsView: View {
                     }
                 } label: {
                     Label("Downloads Options", systemImage: "ellipsis")
+                }
+            }
+
+            if let closeSheet {
+                ToolbarSpacer(.fixed, placement: platformTopBarTrailingPlacement)
+                ToolbarItem(placement: platformTopBarTrailingPlacement) {
+                    Button("Close", systemImage: "xmark", action: closeSheet)
                 }
             }
         }
@@ -2384,4 +2395,9 @@ enum DownloadsTitleDestination: String, CaseIterable, Identifiable, Hashable {
             true
         }
     }
+}
+
+extension EnvironmentValues {
+    /// Closes the sheet hosting Downloads; nil wherever Downloads is not in one.
+    @Entry var downloadsSheetClose: (() -> Void)? = nil
 }
