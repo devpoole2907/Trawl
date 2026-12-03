@@ -509,12 +509,12 @@ final class DownloadsViewModel {
     /// Applies a cause's fix to every *arr queue row in the group. A destructive fix
     /// waits for Undo first; "Check Again" goes straight out.
     ///
-    /// `onFinish` gets how many rows were fixed and the first error, if any.
+    /// `onFinish` gets what actually happened - see `ImportIssueFixResult`.
     @discardableResult
     func applyFix(
         to group: ImportIssueGroup,
         serviceManager: ArrServiceManager,
-        onFinish: @escaping @MainActor (_ fixed: Int, _ firstError: String?) -> Void
+        onFinish: @escaping @MainActor (ImportIssueFixResult) -> Void
     ) -> Task<Void, Never>? {
         let targets = group.fixableQueueItems
         guard !targets.isEmpty, scheduledIssueFix == nil, !workingIssueCauses.contains(group.cause) else { return nil }
@@ -524,9 +524,14 @@ final class DownloadsViewModel {
             workingIssueCauses.insert(cause)
             return Task { [weak self] in
                 guard let self else { return }
-                let error = await self.checkImportsAgain(targets.map { ($0.source, $0.instance) }, serviceManager: serviceManager)
+                var result = ImportIssueFixResult(attempted: targets.count)
+                if let error = await self.checkImportsAgain(targets.map { ($0.source, $0.instance) }, serviceManager: serviceManager) {
+                    result.firstError = error
+                } else {
+                    result.recordCheckAgain(targets, against: serviceManager.queueItemsBySource, cause: cause)
+                }
                 self.workingIssueCauses.remove(cause)
-                onFinish(error == nil ? targets.count : 0, error)
+                onFinish(result)
             }
         }
 
@@ -554,7 +559,7 @@ final class DownloadsViewModel {
                 if let error { firstError = firstError ?? error } else { fixed += 1 }
             }
             self.workingIssueCauses.remove(cause)
-            onFinish(fixed, firstError)
+            onFinish(ImportIssueFixResult(attempted: targets.count, fixed: fixed, firstError: firstError))
         }
         issueFixTask = task
         return task
@@ -569,6 +574,10 @@ final class DownloadsViewModel {
     /// Asks each server holding these rows to look at its finished downloads again
     /// (`RefreshMonitoredDownloads`), which retries their imports - what fixing a
     /// path mapping or permission needs to take effect.
+    ///
+    /// Waits for each server to finish before re-reading the queue. Reading it the
+    /// moment the command was accepted saw every row unchanged, and the banner said
+    /// "Issues Fixed" about downloads that were still stuck.
     private func checkImportsAgain(
         _ targets: [(source: ArrServiceType, instance: ArrInstanceRef?)],
         serviceManager: ArrServiceManager
@@ -582,11 +591,11 @@ final class DownloadsViewModel {
                 case .sonarr:
                     guard let client = target.instance.flatMap({ serviceManager.sonarrClient(for: $0.id) })
                             ?? serviceManager.sonarrClient else { continue }
-                    _ = try await client.postCommand(name: "RefreshMonitoredDownloads")
+                    try Self.requireSuccess(await client.postCommandAndWait(name: "RefreshMonitoredDownloads", timeout: .seconds(60)))
                 case .radarr:
                     guard let client = target.instance.flatMap({ serviceManager.radarrClient(for: $0.id) })
                             ?? serviceManager.radarrClient else { continue }
-                    _ = try await client.postCommand(name: "RefreshMonitoredDownloads")
+                    try Self.requireSuccess(await client.postCommandAndWait(name: "RefreshMonitoredDownloads", timeout: .seconds(60)))
                 default:
                     continue
                 }
@@ -596,6 +605,15 @@ final class DownloadsViewModel {
         }
         await refresh(serviceManager: serviceManager)
         return nil
+    }
+
+    private struct CommandFailed: LocalizedError {
+        let errorDescription: String?
+    }
+
+    private static func requireSuccess(_ command: ArrCommand) throws {
+        guard command.status?.lowercased() == "failed" else { return }
+        throw CommandFailed(errorDescription: command.exception ?? command.message ?? "The server couldn’t finish checking its downloads.")
     }
 
     // MARK: - Composition

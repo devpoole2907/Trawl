@@ -93,6 +93,50 @@ nonisolated enum ImportIssueFix: Sendable, Equatable {
     var isDestructive: Bool { self == .remove || self == .blocklistAndSearch }
 }
 
+/// What a group fix actually did.
+///
+/// A removal counts what the server accepted. Check Again is different: the server
+/// accepting the request says nothing about whether the import worked, so it is
+/// judged by re-reading the queue once the server has finished.
+nonisolated struct ImportIssueFixResult: Equatable, Sendable {
+    var attempted: Int
+    /// Removals the server accepted.
+    var fixed = 0
+    var firstError: String?
+    /// Check Again: gone from the queue, so the import went through.
+    var imported = 0
+    /// Check Again: still listed, but no longer for the same reason.
+    var otherProblem = 0
+    /// Check Again: still listed with the same problem.
+    var stillStuck = 0
+
+    @MainActor mutating func recordCheckAgain(
+        _ targets: [(item: ArrQueueItem, source: ArrServiceType, instance: ArrInstanceRef?)],
+        against queue: [ArrInstanced<ArrQueueItem>],
+        cause: ImportIssueCause
+    ) {
+        for target in targets {
+            let current = queue.first { record in
+                record.value.id == target.item.id
+                    && record.instance.serviceType == target.source
+                    && (target.instance.map { $0.id == record.instance.id } ?? true)
+            }
+            guard let current else {
+                imported += 1
+                continue
+            }
+            let row = DownloadListItem.arrQueue(
+                item: current.value, source: target.source, linkedTorrent: nil, linkedSABJob: nil, instance: current.instance
+            )
+            if current.value.isImportIssueQueueItem, ImportIssueGroup.cause(of: row) == cause {
+                stillStuck += 1
+            } else {
+                otherProblem += 1
+            }
+        }
+    }
+}
+
 nonisolated enum ImportIssueTriage {
     /// The cause behind a queue record's messages.
     ///

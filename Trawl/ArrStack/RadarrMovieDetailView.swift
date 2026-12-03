@@ -257,7 +257,9 @@ struct RadarrMovieDetailView: View {
             // Previews render this view repeatedly while you edit them; counting
             // those would hand the quick-actions tip its three openings without a
             // user ever opening anything.
+            #if DEBUG
             guard !ArrPreviewRuntime.isActive else { return }
+            #endif
             await TrawlTipEvents.libraryDetailOpened.donate()
         }
         .task(id: sabnzbdServiceManager?.activeProfileID) {

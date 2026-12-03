@@ -1017,20 +1017,59 @@ struct DownloadsView: View {
     private func applyFix(to group: ImportIssueGroup) {
         let center = notificationCenter
         let cause = group.cause
-        viewModel.applyFix(to: group, serviceManager: arrServiceManager) { fixed, firstError in
-            if let firstError {
+        let servers = Set(group.fixableQueueItems.map(\.source))
+            .sorted { $0.rawValue < $1.rawValue }
+            .map(\.displayName)
+            .formatted(.list(type: .or))
+        viewModel.applyFix(to: group, serviceManager: arrServiceManager) { result in
+            if cause.fix == .checkAgain {
+                Self.reportCheckAgain(result, servers: servers, center: center)
+                return
+            }
+            if let firstError = result.firstError {
                 center.showError(title: "Couldn’t Fix All", message: firstError)
-            } else if fixed > 0 {
-                let noun = fixed == 1 ? "download" : "downloads"
+            } else if result.fixed > 0 {
+                let noun = result.fixed == 1 ? "download" : "downloads"
                 let message: String = switch cause.fix {
-                case .checkAgain: "Asked Sonarr and Radarr to retry \(fixed) \(noun)."
-                case .remove: "Removed \(fixed) \(noun) you already have."
-                case .blocklistAndSearch: "Blocklisted \(fixed) \(noun) and searched again."
-                case .none: ""
+                case .remove: "Removed \(result.fixed) \(noun) you already have."
+                case .blocklistAndSearch: "Blocklisted \(result.fixed) \(noun) and searched again."
+                case .checkAgain, .none: ""
                 }
                 center.showSuccess(title: "Issues Fixed", message: message, isOutcome: true)
             }
         }
+    }
+
+    /// Says what the re-check found, not that one was asked for.
+    private static func reportCheckAgain(_ result: ImportIssueFixResult, servers: String, center: InAppNotificationCenter) {
+        if let error = result.firstError {
+            center.showError(title: "Couldn’t Check Again", message: error)
+            return
+        }
+        guard result.imported + result.otherProblem > 0 else {
+            center.showError(
+                title: "Still Can’t Import",
+                message: "\(servers) checked again and still can’t find the files where the download client saved them. Fix the download folder path or a remote path mapping on the server first."
+            )
+            return
+        }
+        var parts: [String] = []
+        if result.imported > 0 {
+            parts.append("Imported \(result.imported) \(result.imported == 1 ? "download" : "downloads").")
+        }
+        if result.otherProblem > 0 {
+            parts.append(result.otherProblem == 1
+                ? "1 can be reached now but has a different problem."
+                : "\(result.otherProblem) can be reached now but have a different problem.")
+        }
+        if result.stillStuck > 0 {
+            parts.append("\(result.stillStuck) still can’t be reached.")
+        }
+        center.showSuccess(
+            title: result.imported > 0 ? "Imported" : "Files Found",
+            message: parts.joined(separator: " "),
+            isOutcome: true
+        )
     }
 
     private func retryPathGroupAfterMappingChange() {

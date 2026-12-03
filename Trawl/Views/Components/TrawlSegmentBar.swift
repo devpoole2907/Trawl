@@ -15,6 +15,8 @@ struct TrawlSegmentBar<Selection: Hashable>: View {
     @State private var viewSize: CGSize = .zero
     @State private var internalSearchExpanded = false
     @State private var allowsSearchRefocus = true
+    /// Set once the bar has been laid out and, if need be, scrolled to its selection.
+    @State private var hasPlacedInitialSelection = false
     @FocusState private var isKeyboardActive: Bool
 
     init(
@@ -56,53 +58,76 @@ struct TrawlSegmentBar<Selection: Hashable>: View {
     var body: some View {
         let offsetsExpandedSearch = searchPlacement == .trailing
 
-        ScrollView(.horizontal) {
-            HStack(spacing: 12) {
-                if searchPlacement == .leading, searchText != nil {
-                    expandableSearchBar
-                }
+        ScrollViewReader { scrollProxy in
+            ScrollView(.horizontal) {
+                HStack(spacing: 12) {
+                    if searchPlacement == .leading, searchText != nil {
+                        expandableSearchBar
+                    }
 
-                GlassEffectContainer(spacing: 8) {
-                    HStack(spacing: 12) {
-                        ForEach(items) { item in
-                            itemView(item)
+                    GlassEffectContainer(spacing: 8) {
+                        HStack(spacing: 12) {
+                            ForEach(items) { item in
+                                itemView(item)
+                            }
                         }
+                        .scrollTargetLayout()
+                    }
+
+                    if searchPlacement == .trailing, searchText != nil {
+                        expandableSearchBar
                     }
                 }
+                .padding(.horizontal, horizontalPadding)
+                .frame(minWidth: viewSize.width, alignment: frameAlignment)
+                .visualEffect { [isSearchExpanded, viewSize, offsetsExpandedSearch] content, proxy in
+                    let rect = proxy.frame(in: .scrollView)
+                    let maxX = rect.maxX - viewSize.width
+                    let offset = offsetsExpandedSearch ? -maxX : 0
 
-                if searchPlacement == .trailing, searchText != nil {
-                    expandableSearchBar
+                    return content
+                        .offset(x: isSearchExpanded ? offset : 0)
                 }
             }
-            .padding(.horizontal, horizontalPadding)
-            .frame(minWidth: viewSize.width, alignment: frameAlignment)
-            .visualEffect { [isSearchExpanded, viewSize, offsetsExpandedSearch] content, proxy in
-                let rect = proxy.frame(in: .scrollView)
-                let maxX = rect.maxX - viewSize.width
-                let offset = offsetsExpandedSearch ? -maxX : 0
-
-                return content
-                    .offset(x: isSearchExpanded ? offset : 0)
+            .frame(height: 50)
+            .refusesInheritedRefresh()
+            .scrollDisabled(isSearchExpanded)
+            .scrollIndicators(.hidden)
+            .scrollClipDisabled()
+            .animation(animation, value: selection)
+            .animation(animation, value: isKeyboardActive)
+            .accessibilityLabel(title)
+            .onChange(of: isKeyboardActive) { _, newValue in
+                onSearchActivated(newValue)
+                guard !newValue, isSearchExpanded, allowsSearchRefocus else { return }
+                Task { @MainActor in
+                    isKeyboardActive = true
+                }
             }
-        }
-        .frame(height: 50)
-        .scrollDisabled(isSearchExpanded)
-        .scrollIndicators(.hidden)
-        .scrollClipDisabled()
-        .animation(animation, value: selection)
-        .animation(animation, value: isKeyboardActive)
-        .accessibilityLabel(title)
-        .onChange(of: isKeyboardActive) { _, newValue in
-            onSearchActivated(newValue)
-            guard !newValue, isSearchExpanded, allowsSearchRefocus else { return }
-            Task { @MainActor in
-                isKeyboardActive = true
+            .onGeometryChange(for: CGSize.self) {
+                $0.size
+            } action: { newValue in
+                viewSize = newValue
             }
-        }
-        .onGeometryChange(for: CGSize.self) {
-            $0.size
-        } action: { newValue in
-            viewSize = newValue
+            // A selection past the trailing edge - Downloads opening on Issues, a large
+            // text size - is shown once, when the bar first lays out, and never again.
+            //
+            // An earlier version scrolled on every selection change, animated, and again
+            // on every appear; it was reverted for lag, and it also yanked the bar back
+            // whenever someone scrolled the selected segment away to look at the others.
+            // This reads which segments the scroll view already knows are visible (no
+            // geometry reader per segment), acts on the first answer only, and does not
+            // animate, so it is a starting position rather than a movement.
+            .onScrollTargetVisibilityChange(idType: Selection.self, threshold: 0.9) { visible in
+                guard !hasPlacedInitialSelection, !visible.isEmpty else { return }
+                hasPlacedInitialSelection = true
+                guard !isSearchExpanded, !visible.contains(selection) else { return }
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) {
+                    scrollProxy.scrollTo(selection, anchor: .center)
+                }
+            }
         }
     }
 
@@ -270,4 +295,34 @@ private struct TrawlSegmentBarButton<Selection: Hashable>: View {
         ]
     )
     .padding(.vertical)
+}
+
+extension View {
+    /// Stops a parent's `.refreshable` from reaching this view's scroll views.
+    ///
+    /// SwiftUI passes a `RefreshAction` down the environment to every scroll view
+    /// under it, horizontal ones included, so a segment bar in a `safeAreaInset`
+    /// grew its own refresh spinner whenever `.refreshable` was applied outside the
+    /// inset. Reordering modifiers screen by screen fixed it a few commits at a
+    /// time and it kept coming back; clearing the action here fixes every bar.
+    ///
+    /// `EnvironmentValues.refresh` is public read-only but writable underneath. The
+    /// cast is checked, so if a future SwiftUI ever makes it truly read-only this
+    /// does nothing rather than crash - and `TrawlSegmentBarRefreshTests` fails.
+    func refusesInheritedRefresh() -> some View {
+        modifier(RefusesInheritedRefresh())
+    }
+}
+
+/// See `View.refusesInheritedRefresh()`.
+struct RefusesInheritedRefresh: ViewModifier {
+    static let refreshKeyPath = \EnvironmentValues.refresh as? WritableKeyPath<EnvironmentValues, RefreshAction?>
+
+    func body(content: Content) -> some View {
+        if let keyPath = Self.refreshKeyPath {
+            content.environment(keyPath, nil)
+        } else {
+            content
+        }
+    }
 }

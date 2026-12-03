@@ -129,7 +129,7 @@ struct ImportIssueTriageTests {
 
         model.issueFixUndoWindow = .seconds(3_600)
         var finished = false
-        let held = model.applyFix(to: group, serviceManager: manager) { _, _ in finished = true }
+        let held = model.applyFix(to: group, serviceManager: manager) { _ in finished = true }
         #expect(model.scheduledIssueFix == ScheduledImportIssueFix(cause: .alreadyHave, count: 1))
         model.undoIssueFix()
         await held?.value
@@ -138,12 +138,48 @@ struct ImportIssueTriageTests {
 
         // With no Sonarr connected the removal reports why rather than claiming success.
         model.issueFixUndoWindow = .zero
-        var outcome: (Int, String?)?
-        let sent = model.applyFix(to: group, serviceManager: manager) { outcome = ($0, $1) }
+        var outcome: ImportIssueFixResult?
+        let sent = model.applyFix(to: group, serviceManager: manager) { outcome = $0 }
         await sent?.value
-        #expect(outcome?.0 == 0)
-        #expect(outcome?.1 != nil)
+        #expect(outcome?.fixed == 0)
+        #expect(outcome?.firstError != nil)
         #expect(model.workingIssueCauses.isEmpty)
+    }
+
+    /// Check Again used to say "Issues Fixed" the moment the server accepted the
+    /// request, about downloads that were still stuck. The verdict now comes from
+    /// the queue as it stands after the re-check.
+    @Test("Check Again is judged by the queue afterwards, not by the request being accepted")
+    func checkAgainCountsWhatActuallyChanged() throws {
+        let server = ArrInstanceRef(id: UUID(), serviceType: .sonarr, displayName: "Sonarr", tier: .hd)
+        let otherServer = ArrInstanceRef(id: UUID(), serviceType: .sonarr, displayName: "Sonarr 4K", tier: .uhd)
+        let pathMessage = "No files found are eligible for import in /data/downloads/complete/x"
+        func record(_ id: Int, _ message: String, on instance: ArrInstanceRef) throws -> ArrInstanced<ArrQueueItem> {
+            guard case .arrQueue(let item, _, _, _, _) = try Self.queueItem(id: id, message: message) else {
+                throw CancellationError()
+            }
+            return ArrInstanced(item, on: instance, elementID: String(id))
+        }
+        let before = try [1, 2, 3, 4].map { try record($0, pathMessage, on: server) }
+        let targets = before.map { (item: $0.value, source: ArrServiceType.sonarr, instance: Optional($0.instance)) }
+
+        let after = try [
+            // 1 imported and left the queue.
+            record(2, pathMessage, on: server),            // still stuck
+            record(3, "Unknown Series", on: server),       // reachable, different problem
+            record(4, pathMessage, on: otherServer)        // same id on another server is not row 4
+        ]
+        var result = ImportIssueFixResult(attempted: targets.count)
+        result.recordCheckAgain(targets, against: after, cause: .path)
+
+        #expect(result.imported == 2)
+        #expect(result.stillStuck == 1)
+        #expect(result.otherProblem == 1)
+
+        var unchanged = ImportIssueFixResult(attempted: targets.count)
+        unchanged.recordCheckAgain(targets, against: before, cause: .path)
+        #expect(unchanged.imported == 0 && unchanged.otherProblem == 0)
+        #expect(unchanged.stillStuck == 4, "Nothing changed, so nothing may be reported as fixed.")
     }
 
     private static func decode(_ json: String) throws -> ArrQueueItem {

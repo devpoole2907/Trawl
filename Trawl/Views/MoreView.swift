@@ -221,6 +221,9 @@ struct MoreView: View {
     @Environment(DownloadsNavigator.self) private var downloadsNavigator: DownloadsNavigator?
     /// Which More sections are folded, newline-separated. `nil` until first changed.
     @AppStorage("collapsedMoreSections") private var collapsedMoreSectionsRaw: String?
+    /// The folds made since this screen appeared. The list reads these rather than
+    /// `@AppStorage`, which only persists them - see `moreSectionExpansion`.
+    @State private var collapsedMoreSectionsLive: Set<String>?
     @State private var subtitleBadgeCount = 0
     @State private var moreSearchText = ""
     @State private var connectionEditSheet: ConnectionEditSheet?
@@ -1301,21 +1304,23 @@ struct MoreView: View {
     private func moreSectionExpansion(_ section: SidebarSection) -> Binding<Bool> {
         Binding(
             get: {
-                if let stored = collapsedMoreSectionsStorage {
+                if let stored = collapsedMoreSectionsLive ?? collapsedMoreSectionsStorage {
                     return !stored.contains(section.rawValue)
                 }
                 return !Self.defaultCollapsedMoreSections.contains(section)
             },
             set: { isExpanded in
-                var collapsed = collapsedMoreSectionsStorage
+                var collapsed = collapsedMoreSectionsLive ?? collapsedMoreSectionsStorage
                     ?? Set(Self.defaultCollapsedMoreSections.map(\.rawValue))
                 if isExpanded { collapsed.remove(section.rawValue) } else { collapsed.insert(section.rawValue) }
-                // The header's own toggle does not carry an animation through this
-                // binding: the change lands in `@AppStorage`, which re-renders the
-                // list outside any transaction, so the rows snapped in and out.
+                // The fold is driven from `@State`. Driven from `@AppStorage` it
+                // never animated, even inside `withAnimation`: the write goes through
+                // UserDefaults and the list re-renders from that notification, outside
+                // any transaction, so the rows snapped in and out.
                 withAnimation(.snappy) {
-                    collapsedMoreSectionsRaw = collapsed.sorted().joined(separator: "\n")
+                    collapsedMoreSectionsLive = collapsed
                 }
+                collapsedMoreSectionsRaw = collapsed.sorted().joined(separator: "\n")
             }
         )
     }
