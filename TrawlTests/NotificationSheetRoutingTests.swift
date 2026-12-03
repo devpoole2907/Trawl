@@ -29,17 +29,17 @@ struct NotificationSheetRoutingTests {
 
     // MARK: - Bar lead
 
-    @Test("The bar leads with a decision, then a failure, then a download, then news")
+    @Test("The bar leads with a download, then a decision, then a failure, then news")
     func barPriority() {
         #expect(NotificationBarLead.resolve(
             pendingRequests: 2, failingDownloads: 3, isDownloading: true, hasUnreadEvent: true, isImporting: true
+        ) == .downloading)
+        #expect(NotificationBarLead.resolve(
+            pendingRequests: 2, failingDownloads: 3, isDownloading: false, hasUnreadEvent: true, isImporting: true
         ) == .requestsWaiting(2))
         #expect(NotificationBarLead.resolve(
-            pendingRequests: 0, failingDownloads: 3, isDownloading: true, hasUnreadEvent: true, isImporting: true
+            pendingRequests: 0, failingDownloads: 3, isDownloading: false, hasUnreadEvent: true, isImporting: true
         ) == .downloadsFailing(3))
-        #expect(NotificationBarLead.resolve(
-            pendingRequests: 0, failingDownloads: 0, isDownloading: true, hasUnreadEvent: true, isImporting: true
-        ) == .downloading)
         #expect(NotificationBarLead.resolve(
             pendingRequests: 0, failingDownloads: 0, isDownloading: false, hasUnreadEvent: true, isImporting: true
         ) == .latestEvent)

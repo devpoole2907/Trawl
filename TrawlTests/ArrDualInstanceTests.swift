@@ -969,6 +969,40 @@ struct ArrDualInstanceRoutingTests {
         }
     }
 
+    /// The release sheet spins until `grabRelease` returns, so it must return when
+    /// the server accepts the grab. The queue reload afterwards is held open here:
+    /// awaited inline, it kept the sheet up for as long as the slowest queue took.
+    @Test("A grab answers once the server accepts it, without waiting on the queue reload", .timeLimit(.minutes(1)))
+    func grabDoesNotWaitForQueueReload() async throws {
+        let hd = try await DualInstanceRadarrServer(label: "hd-grab-fast", movies: "[]")
+        let uhd = try await DualInstanceRadarrServer(
+            label: "4k-grab-fast",
+            movies: #"[{"id":211,"title":"The Invite","tmdbId":1339713}]"#,
+            releaseResponseJSON: #"[{"guid":"uhd-guid","indexerId":2,"title":"The Invite 2160p"}]"#
+        )
+        defer { hd.stop(); uhd.stop() }
+
+        try await withPair(hd: hd, uhd: uhd) { manager, _, uhdID in
+            let viewModel = RadarrViewModel(serviceManager: manager)
+            await viewModel.loadMovies()
+            let releases = try await viewModel.interactiveSearchMovie(movieId: 211, instanceID: uhdID)
+            let release = try #require(releases.first)
+
+            let (held, heldContinuation) = AsyncStream<Void>.makeStream()
+            uhd.queueRequestHeld = { heldContinuation.yield() }
+            hd.queueRequestHeld = { heldContinuation.yield() }
+            uhd.holdsQueueRequests = true
+            hd.holdsQueueRequests = true
+
+            #expect(await viewModel.grabRelease(release, instanceID: uhdID))
+            #expect(uhd.releaseBodies.count == 1)
+
+            // The queue is still reloaded, just after the sheet has its answer.
+            var iterator = held.makeAsyncIterator()
+            _ = await iterator.next()
+        }
+    }
+
     @Test("A release with an unknown server is never grabbed by the active Radarr")
     func unknownReleaseServerFailsClosed() async throws {
         let hd = try await DualInstanceRadarrServer(label: "hd-release-fail-closed", movies: "[]")

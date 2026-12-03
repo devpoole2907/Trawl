@@ -3,8 +3,10 @@ import Foundation
 /// What the notification bar leads with, and so which tab a tap on it opens.
 ///
 /// The sheet holds the stack's work in progress, and the bar is its one-line
-/// summary, so the bar shows the most urgent thing in the sheet: a decision only the
-/// user can make, then something broken, then something moving, then news. Each case
+/// summary. Something downloading always leads: it is the live progress the bar
+/// exists to show, and standing state (a waiting request, imports that failed
+/// hours ago) would otherwise hide it for as long as that state sits there. Then a
+/// decision only the user can make, then something broken, then news. Each case
 /// names the tab that holds it, so a tap always lands on the thing the bar described.
 nonisolated enum NotificationBarLead: Equatable, Sendable {
     case requestsWaiting(Int)
@@ -21,9 +23,9 @@ nonisolated enum NotificationBarLead: Equatable, Sendable {
         hasUnreadEvent: Bool,
         isImporting: Bool
     ) -> NotificationBarLead {
+        if isDownloading { return .downloading }
         if pendingRequests > 0 { return .requestsWaiting(pendingRequests) }
         if failingDownloads > 0 { return .downloadsFailing(failingDownloads) }
-        if isDownloading { return .downloading }
         if hasUnreadEvent { return .latestEvent }
         if isImporting { return .importing }
         return .idle

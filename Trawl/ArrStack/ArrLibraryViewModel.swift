@@ -758,15 +758,22 @@ where Client.LibraryItem: JellyfinMatchable, Client.LibraryItem: Equatable,
         error = nil
         do {
             try await client.grabRelease(release)
-            let expectsWebhook = await expectsReleaseGrabWebhook()
-            if expectsWebhook {
-                // A webhook-driven "Grabbed" push will arrive seconds later and show its own
-                // banner - log this one silently to avoid a duplicate.
-                InAppNotificationCenter.shared.logSilently(title: "Release Sent", message: release.title ?? "Release")
-            } else {
-                ArrOperationFeedback.showSuccess(title: "Grabbed", message: release.title ?? "Release")
+            // The server has the release, which is the only answer the release
+            // sheet is waiting on. Choosing a banner reads the server's
+            // notification setup and the queue reload walks every server in turn;
+            // awaited here, they kept the Download button spinning for seconds
+            // after the grab had already gone through.
+            Task { [weak self] in
+                guard let self else { return }
+                if await self.expectsReleaseGrabWebhook() {
+                    // A webhook-driven "Grabbed" push will arrive seconds later and show its own
+                    // banner - log this one silently to avoid a duplicate.
+                    InAppNotificationCenter.shared.logSilently(title: "Release Sent", message: release.title ?? "Release")
+                } else {
+                    ArrOperationFeedback.showSuccess(title: "Grabbed", message: release.title ?? "Release")
+                }
+                await self.loadQueue()
             }
-            await loadQueue()
             return true
         } catch {
             capture(error, notificationTitle: "Grab Failed")
