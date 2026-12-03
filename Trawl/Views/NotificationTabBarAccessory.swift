@@ -471,7 +471,6 @@ struct NotificationBellButton<Panel: View>: View {
     private var badgeCount: Int { unreadCount + setupProblemCount }
 
     var body: some View {
-        @Bindable var center = inAppNotificationCenter
         Button {
             inAppNotificationCenter.showRecentNotifications(on: nil)
         } label: {
@@ -480,7 +479,10 @@ struct NotificationBellButton<Panel: View>: View {
         .badge(badgeCount)
         .accessibilityValue(accessibilityValue)
         .accessibilityIdentifier("notification-bell")
-        .popover(isPresented: $center.isPresentingRecentNotifications, arrowEdge: .bottom) {
+        .popover(isPresented: Binding(
+            get: { inAppNotificationCenter.isPresentingRecentNotifications(asSheet: false) },
+            set: { inAppNotificationCenter.isPresentingRecentNotifications = $0 }
+        ), arrowEdge: .bottom) {
             panel()
                 .frame(idealWidth: 420, idealHeight: 620)
                 .presentationSizing(.fitted)

@@ -13,6 +13,31 @@ import Testing
 @Suite("In-app notification activation", .serialized)
 @MainActor
 struct InAppNotificationActivationTests {
+    /// A Duo folding with the popover open switches to the sheet chrome before the
+    /// root can lower the flag. The sheet must not take the popover's flag as its
+    /// own in that moment: presenting over the closing popover left the sheet
+    /// stuck, and the notification bar stopped opening anything.
+    @Test("The sheet and the popover each answer only for the chrome that opened the panel")
+    func presentationBelongsToItsChrome() {
+        let center = InAppNotificationCenter()
+
+        center.showRecentNotifications(on: nil)
+        // Raised, but the root has not yet said which chrome raised it.
+        #expect(!center.isPresentingRecentNotifications(asSheet: true))
+        #expect(!center.isPresentingRecentNotifications(asSheet: false))
+
+        center.recentNotificationsOpenedAsSheet = false
+        #expect(center.isPresentingRecentNotifications(asSheet: false))
+        #expect(!center.isPresentingRecentNotifications(asSheet: true), "Folding must not hand the popover's panel to the sheet.")
+
+        center.isPresentingRecentNotifications = false
+        center.recentNotificationsOpenedAsSheet = nil
+        center.showRecentNotifications(on: .downloads)
+        center.recentNotificationsOpenedAsSheet = true
+        #expect(center.isPresentingRecentNotifications(asSheet: true))
+        #expect(!center.isPresentingRecentNotifications(asSheet: false))
+    }
+
     @Test("A durable destination is retained in notification history")
     func durableDestinationIsLogged() {
         let center = InAppNotificationCenter()

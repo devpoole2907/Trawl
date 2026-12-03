@@ -263,7 +263,7 @@ struct ContentView: View {
         // A sheet on the tab chrome only. The sidebar chrome opens the same content
         // as a popover from its bell - see `NotificationBellButton`.
         .sheet(isPresented: Binding(
-            get: { inAppNotificationCenter.isPresentingRecentNotifications && usesNotificationSheet },
+            get: { usesNotificationSheet && inAppNotificationCenter.isPresentingRecentNotifications(asSheet: true) },
             set: { inAppNotificationCenter.isPresentingRecentNotifications = $0 }
         ), onDismiss: {
             // The sheet's Downloads session outlives the sheet. A screen left open in
@@ -301,6 +301,11 @@ struct ContentView: View {
                     .zoomPinchToDismiss,
                 ])
             #endif
+        }
+        // Which chrome opened the panel, so the sheet and the popover each answer
+        // only for their own - see `recentNotificationsOpenedAsSheet`.
+        .onChange(of: inAppNotificationCenter.isPresentingRecentNotifications, initial: true) { _, isPresenting in
+            inAppNotificationCenter.recentNotificationsOpenedAsSheet = isPresenting ? usesNotificationSheet : nil
         }
         #if os(iOS)
         // Crossing between the chromes changes where things live: Requests and

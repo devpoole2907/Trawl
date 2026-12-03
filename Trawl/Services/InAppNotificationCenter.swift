@@ -19,6 +19,19 @@ final class InAppNotificationCenter {
     private(set) var activeImportJobs: [ActiveImportJob] = []
     var runningQuickActionIDs: Set<String> = []
     var isPresentingRecentNotifications = false
+    /// Whether the panel was opened on the sheet chrome (folded / compact) or the
+    /// popover one, recorded by the root when the flag goes up. A Duo folding with
+    /// the popover open changes the chrome before the root can lower the flag, and
+    /// for that moment the sheet read the popover's flag as its own: SwiftUI tried
+    /// to present it over the still-closing popover, UIKit refused, and the sheet
+    /// never presented again however often the flag was raised.
+    var recentNotificationsOpenedAsSheet: Bool?
+
+    /// Whether the panel is up on the given chrome. Each presentation answers only
+    /// for the chrome it was opened on.
+    func isPresentingRecentNotifications(asSheet: Bool) -> Bool {
+        isPresentingRecentNotifications && recentNotificationsOpenedAsSheet == asSheet
+    }
     var currentBannerHasAction: Bool { currentBanner?.action != nil }
     var unreadCount: Int { recentNotifications.filter { $0.timestamp > lastReadDate }.count }
     var runningImportJobsCount: Int { activeImportJobs.filter { $0.status == .running }.count }
