@@ -310,9 +310,13 @@ final class SonarrViewModel: ArrMediaLibraryViewModel<SonarrAPIClient, SonarrFil
             }
             return results
         }
+        // One write, so an open series screen redraws once, not once per show.
+        guard !loaded.isEmpty else { return }
+        var updated = episodes
         for (key, list) in loaded {
-            episodes[key] = list
+            updated[key] = list
         }
+        episodes = updated
     }
 
     func toggleEpisodeMonitored(_ episode: SonarrEpisode) async {

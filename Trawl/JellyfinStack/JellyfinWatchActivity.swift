@@ -148,11 +148,18 @@ nonisolated enum JellyfinWatchDate {
             let digits = string[string.index(after: dot)..<fractionEnd].prefix(3)
             string = String(string[..<dot]) + (digits.isEmpty ? "" : "." + digits) + String(string[fractionEnd...])
         }
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = fractional.date(from: string) { return date }
-        let plain = ISO8601DateFormatter()
-        plain.formatOptions = [.withInternetDateTime]
-        return plain.date(from: string)
+        return fractional.date(from: string) ?? plain.date(from: string)
     }
+
+    // Made once: the row parses every viewer's dates on each pass.
+    nonisolated(unsafe) private static let fractional: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
+    nonisolated(unsafe) private static let plain: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter
+    }()
 }

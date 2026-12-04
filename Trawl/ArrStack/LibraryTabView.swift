@@ -275,14 +275,29 @@ struct LibraryAllListView: View {
                             .listRowBackground(Color.clear)
                     }
                 }
-                ForEach(entries) { entry in
-                    row(entry)
-                        // As the Series and Movies lists do; a plain List otherwise
-                        // paints each row the system background over the gradient.
-                        .listRowBackground(Color.clear)
+                // Letter sections and the A-Z scrubber when sorted by title, as the
+                // Series and Movies lists have; a date order has no letters to jump to.
+                if sort == .title {
+                    ForEach(groupByTitleSection(entries, title: \.sortTitle)) { section in
+                        Section(section.title) {
+                            ForEach(section.items) { entry in
+                                libraryRow(entry)
+                            }
+                        }
+                        #if os(iOS)
+                        .sectionIndexLabel(Text(section.indexLabel))
+                        #endif
+                    }
+                } else {
+                    ForEach(entries) { entry in
+                        libraryRow(entry)
+                    }
                 }
             }
             .listStyle(.plain)
+            #if os(iOS)
+            .listSectionIndexVisibility(.visible)
+            #endif
             .scrollContentBackground(.hidden)
             .accessibilityIdentifier("library-all-list")
         }
@@ -321,6 +336,13 @@ struct LibraryAllListView: View {
             }
             .scrollableUnavailableState()
         }
+    }
+
+    private func libraryRow(_ entry: LibraryAllEntry) -> some View {
+        row(entry)
+            // As the Series and Movies lists do; a plain List otherwise paints each
+            // row the system background over the gradient.
+            .listRowBackground(Color.clear)
     }
 
     @ViewBuilder

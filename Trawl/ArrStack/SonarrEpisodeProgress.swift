@@ -182,23 +182,37 @@ nonisolated enum SonarrEpisodeProgress {
 
     // MARK: Parsing
 
-    private static func parseInstant(_ string: String?) -> Date? {
-        guard let string, !string.isEmpty else { return nil }
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = fractional.date(from: string) { return date }
-        let plain = ISO8601DateFormatter()
-        plain.formatOptions = [.withInternetDateTime]
-        return plain.date(from: string)
-    }
-
-    private static func parseDay(_ string: String?) -> Date? {
-        guard let string, !string.isEmpty else { return nil }
+    // Made once. These run for every episode on every pass of the series screen's
+    // body, and building a formatter is the expensive part: a 440-episode show
+    // spent most of its redraw creating them. Both classes are safe to share for
+    // parsing, as `ArrCalendarView`'s parser already does.
+    nonisolated(unsafe) private static let fractionalInstant: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
+    nonisolated(unsafe) private static let plainInstant: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter
+    }()
+    nonisolated(unsafe) private static let dayFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd"
         formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        return formatter.date(from: string)
+        return formatter
+    }()
+
+    private static func parseInstant(_ string: String?) -> Date? {
+        guard let string, !string.isEmpty else { return nil }
+        // Sonarr sends whole seconds, so try that first.
+        return plainInstant.date(from: string) ?? fractionalInstant.date(from: string)
+    }
+
+    private static func parseDay(_ string: String?) -> Date? {
+        guard let string, !string.isEmpty else { return nil }
+        return dayFormatter.date(from: string)
     }
 }
 

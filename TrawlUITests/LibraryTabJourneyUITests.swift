@@ -166,6 +166,10 @@ final class LibraryTabJourneyUITests: XCTestCase {
                 || app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "1 movie, 1 series")).firstMatch.exists,
             "The title's subtitle should count both kinds."
         )
+        // Sorted by title, the whole library is in letter sections - the ones the A-Z
+        // scrubber jumps between - as Series and Movies are. It was one flat list.
+        XCTAssertTrue(app.staticTexts["F"].exists, "The movie should sit under an F header.")
+        XCTAssertTrue(app.staticTexts["L"].exists, "The series should sit under an L header.")
 
         XCTAssertTrue(openLibraryScope("Movies", in: app), "The title menu should offer Movies.")
         XCTAssertTrue(app.staticTexts[RadarrFixtureServer.movieTitle].waitForExistence(in: app, timeout: 20))
