@@ -627,13 +627,14 @@ struct ArrDetailQueueIssueRow: View {
     let rootFolderPath: String?
     let service: ArrServiceType
     let libraryItemID: Int?
-    /// "Series" or "Movie" - used in accessibility labels and hint text.
+    /// "Series" or "Movie" - used in the menu and accessibility labels.
     let editNoun: String
     let isRemoving: Bool
     let isInLibrary: Bool
     let onEdit: () -> Void
     let onSetResolution: (ArrQueueImportIssueResolution) -> Void
     let onSetPendingAction: (ArrDetailPendingQueueAction) -> Void
+    let onCheckAgain: () -> Void
 
     private var linkedTorrent: Torrent? {
         arrDetailLinkedTorrent(for: item.downloadId, in: syncService.torrents)
@@ -643,129 +644,93 @@ struct ArrDetailQueueIssueRow: View {
         arrDetailLinkedSABJob(for: item.downloadId, in: arrDetailSABJobs(from: sabnzbdServiceManager))
     }
 
+    private var messages: [String] { ImportIssueTriage.messages(of: item) }
+
+    private var cause: ImportIssueCause {
+        ImportIssueTriage.cause(messages: messages, trackedDownloadState: item.trackedDownloadState)
+    }
+
+    private var importPath: String? {
+        item.outputPath.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    private var primaryFix: ImportIssueCardFix? {
+        ImportIssueCardFix.primary(for: cause, hasImportPath: importPath != nil, canBlocklist: item.canBeBlocklisted)
+    }
+
+    /// Led by what went wrong in plain words and the one fix for it, with every
+    /// other action in a menu - the same causes and fixes as Issues. The raw
+    /// message stays, smaller, for when the plain reading isn't enough.
     var body: some View {
         let torrent = linkedTorrent
         let sabJob = torrent == nil ? linkedSABJob : nil
-        let primaryStatus = torrent?.state.displayName
-            ?? sabJob?.normalizedStatus.displayName
-            ?? item.trackedDownloadState
-            ?? item.status
-            ?? "Issue"
-        let message = item.primaryStatusMessage
-            ?? sabJob?.failureMessage
-            ?? "This item is blocked before import completes."
+        let releaseName = torrent?.name ?? sabJob?.name ?? item.title ?? "Queue Item"
+        let said = item.primaryStatusMessage ?? sabJob?.failureMessage
 
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(torrent?.name ?? sabJob?.name ?? item.title ?? "Queue Item")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .lineLimit(3)
-                    Text(primaryStatus.replacingOccurrences(of: "([a-z])([A-Z])", with: "$1 $2", options: .regularExpression).capitalized)
-                        .font(.caption)
-                        .foregroundStyle(.orange)
-                }
-                Spacer(minLength: 8)
-                Text(item.trackedDownloadStatus?.capitalized ?? "Issue")
-                    .font(.caption.weight(.semibold))
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: cause.systemImage)
+                    .font(.title3)
                     .foregroundStyle(.orange)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Color.orange.opacity(0.16))
-                    .clipShape(Capsule())
+                    .frame(width: 24)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(cause.title)
+                        .font(.headline)
+                        .foregroundStyle(.orange)
+                    Text(cause.detailExplanation(service: service.displayName))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
+            .accessibilityElement(children: .combine)
 
-            Text(message)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(4)
-
-            if let rootFolder = rootFolderPath, !rootFolder.isEmpty {
-                LabeledContent("Library Root") {
-                    Text(rootFolder)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(releaseName)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(3)
+                if let said {
+                    // The message on its own line, verbatim: it is what the person
+                    // would search for, and what the import-issue journey finds.
+                    Text("\(service.displayName) said")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                        .padding(.top, 2)
+                    Text(said)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(4)
                         .textSelection(.enabled)
                 }
-                .font(.caption)
-                .foregroundStyle(.secondary)
             }
 
-            if let outputPath = item.outputPath, !outputPath.isEmpty {
-                LabeledContent("Import Destination") {
-                    Text(outputPath)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .textSelection(.enabled)
+            // Where the files are and where they should go is what a path problem
+            // is about; for every other cause it was noise.
+            if cause == .path {
+                if let rootFolder = rootFolderPath, !rootFolder.isEmpty {
+                    pathRow("Library Root", rootFolder)
                 }
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                if let importPath {
+                    pathRow("Import From", importPath)
+                }
             }
 
             HStack(spacing: 10) {
-                Button { onEdit() } label: {
-                    arrDetailIssueActionIcon(systemName: "slider.horizontal.3", tint: .blue)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Edit \(editNoun)")
-                .disabled(isRemoving || !isInLibrary)
-
-                if let outputPath = item.outputPath, !outputPath.isEmpty {
-                    Button {
-                        onSetResolution(ArrQueueImportIssueResolution(
-                            id: item.id,
-                            path: outputPath,
-                            service: service,
-                            libraryItemID: libraryItemID,
-                            title: torrent?.name ?? item.title ?? "Queue Item",
-                            status: primaryStatus.replacingOccurrences(of: "([a-z])([A-Z])", with: "$1 $2", options: .regularExpression).capitalized,
-                            message: message,
-                            rootFolder: rootFolderPath
-                        ))
-                    } label: {
-                        arrDetailIssueActionIcon(systemName: "tray.and.arrow.down.fill", tint: .teal)
+                if let primaryFix {
+                    Button { perform(primaryFix, title: releaseName) } label: {
+                        Label(primaryFix.title, systemImage: primaryFix.systemImage)
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 4)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Resolve Import Issue")
-                    .disabled(isRemoving)
+                    .buttonStyle(.glassProminent)
+                    .tint(primaryFix == .remove ? .red : .orange)
+                    .accessibilityIdentifier("import-issue-primary-fix")
                 }
-
-                Button {
-                    onSetPendingAction(ArrDetailPendingQueueAction(
-                        itemID: item.id,
-                        instanceID: instanceID,
-                        title: torrent?.name ?? item.title ?? "Queue Item",
-                        blocklist: false
-                    ))
-                } label: {
-                    arrDetailIssueActionIcon(systemName: "trash", tint: .red)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Remove from Queue")
-                .disabled(isRemoving)
-
-                if item.canBeBlocklisted {
-                    Button {
-                        onSetPendingAction(ArrDetailPendingQueueAction(
-                            itemID: item.id,
-                            instanceID: instanceID,
-                            title: torrent?.name ?? item.title ?? "Queue Item",
-                            blocklist: true
-                        ))
-                    } label: {
-                        arrDetailIssueActionIcon(systemName: "hand.raised.fill", tint: .orange)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Blocklist")
-                    .disabled(isRemoving)
-                }
+                moreMenu(title: releaseName)
             }
-
-            Text("Use Edit \(editNoun) to change the root folder or other import-related settings before retrying.")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            .disabled(isRemoving)
 
             if let t = torrent {
                 NavigationLink {
@@ -797,6 +762,89 @@ struct ArrDetailQueueIssueRow: View {
             } else if let job = sabJob {
                 ArrDetailSABJobPanel(job: job)
             }
+        }
+    }
+
+    private func pathRow(_ label: String, _ value: String) -> some View {
+        LabeledContent(label) {
+            Text(value)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .textSelection(.enabled)
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+    }
+
+    /// Every action the lead button isn't, so nothing the old icons offered is lost.
+    private func moreMenu(title: String) -> some View {
+        Menu {
+            if importPath != nil, primaryFix != .manualImport {
+                Button(ImportIssueCardFix.manualImport.title, systemImage: ImportIssueCardFix.manualImport.systemImage) {
+                    perform(.manualImport, title: title)
+                }
+            }
+            if primaryFix != .checkAgain {
+                Button(ImportIssueCardFix.checkAgain.title, systemImage: ImportIssueCardFix.checkAgain.systemImage) {
+                    perform(.checkAgain, title: title)
+                }
+            }
+            if isInLibrary {
+                Button("Edit \(editNoun)", systemImage: "slider.horizontal.3") { onEdit() }
+            }
+            Divider()
+            if item.canBeBlocklisted, primaryFix != .blocklistAndSearch {
+                Button(ImportIssueCardFix.blocklistAndSearch.title, systemImage: ImportIssueCardFix.blocklistAndSearch.systemImage) {
+                    perform(.blocklistAndSearch, title: title)
+                }
+            }
+            if primaryFix != .remove {
+                Button(ImportIssueCardFix.remove.title, systemImage: ImportIssueCardFix.remove.systemImage, role: .destructive) {
+                    perform(.remove, title: title)
+                }
+            }
+        } label: {
+            // With no lead fix the menu is the only control, so it says what it is.
+            if primaryFix == nil {
+                Label("Actions", systemImage: "ellipsis.circle")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
+            } else {
+                Image(systemName: "ellipsis")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(width: 28, height: 28)
+            }
+        }
+        .buttonStyle(.glass)
+        .accessibilityLabel("More Actions")
+    }
+
+    private func perform(_ fix: ImportIssueCardFix, title: String) {
+        switch fix {
+        case .manualImport:
+            guard let importPath else { return }
+            let status = (item.trackedDownloadState ?? item.status ?? "Issue")
+                .replacingOccurrences(of: "([a-z])([A-Z])", with: "$1 $2", options: .regularExpression)
+                .capitalized
+            onSetResolution(ArrQueueImportIssueResolution(
+                id: item.id,
+                path: importPath,
+                service: service,
+                libraryItemID: libraryItemID,
+                title: title,
+                status: status,
+                message: item.primaryStatusMessage ?? cause.title,
+                rootFolder: rootFolderPath
+            ))
+        case .checkAgain:
+            onCheckAgain()
+        case .remove:
+            onSetPendingAction(ArrDetailPendingQueueAction(itemID: item.id, instanceID: instanceID, title: title, blocklist: false))
+        case .blocklistAndSearch:
+            onSetPendingAction(ArrDetailPendingQueueAction(
+                itemID: item.id, instanceID: instanceID, title: title, blocklist: true, searchAgain: item
+            ))
         }
     }
 }

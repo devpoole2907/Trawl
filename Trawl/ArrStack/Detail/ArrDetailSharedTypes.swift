@@ -40,6 +40,9 @@ struct ArrDetailPendingQueueAction: Identifiable {
     let instanceID: UUID?
     let title: String
     let blocklist: Bool
+    /// Search for another release once it's gone - the issue card's "Blocklist
+    /// and Search". Needs the row itself to know what to search for.
+    var searchAgain: ArrQueueItem? = nil
     var id: String { "\(instanceID?.uuidString ?? "unscoped")-\(itemID)-\(blocklist)" }
 }
 

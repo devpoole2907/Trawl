@@ -216,6 +216,18 @@ final class DownloadsImportIssueJourneyUITests: XCTestCase {
             here to use - one more tap for the thing they already asked for.
             """
         )
+
+        // The card leads with the fix for each cause rather than four unlabelled
+        // icons: "already exists on disk" is a copy the library already has, whose
+        // fix is removing the download.
+        XCTAssertTrue(
+            app.buttons["Remove Download"].firstMatch.waitForExistence(in: app, timeout: 10),
+            "An already-in-library issue should lead with a labelled Remove Download button."
+        )
+        let card = XCTAttachment(screenshot: app.screenshot())
+        card.name = "import-issue-card"
+        card.lifetime = .keepAlways
+        add(card)
     }
 
     // MARK: - Harness

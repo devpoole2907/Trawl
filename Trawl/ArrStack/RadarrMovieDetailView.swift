@@ -360,10 +360,15 @@ struct RadarrMovieDetailView: View {
             Text("This removes the current movie file from Radarr.")
         }
         .alert(
-            pendingQueueAction?.blocklist == true ? "Blocklist Queue Item?" : "Remove Queue Item?",
+            pendingQueueAction?.searchAgain != nil ? "Blocklist and Search?"
+                : pendingQueueAction?.blocklist == true ? "Blocklist Queue Item?" : "Remove Queue Item?",
             isPresented: pendingQueueActionPresented
         ) {
-            Button(pendingQueueAction?.blocklist == true ? "Blocklist" : "Remove", role: .destructive) {
+            Button(
+                pendingQueueAction?.searchAgain != nil ? "Blocklist and Search"
+                    : pendingQueueAction?.blocklist == true ? "Blocklist" : "Remove",
+                role: .destructive
+            ) {
                 guard let pendingQueueAction else { return }
                 let action = pendingQueueAction
                 self.pendingQueueAction = nil
@@ -371,7 +376,8 @@ struct RadarrMovieDetailView: View {
                     await handleQueueIssueAction(
                         id: action.itemID,
                         instanceID: action.instanceID,
-                        blocklist: action.blocklist
+                        blocklist: action.blocklist,
+                        searchAgain: action.searchAgain
                     )
                 }
             }
@@ -380,7 +386,9 @@ struct RadarrMovieDetailView: View {
             }
         } message: {
             Text(
-                pendingQueueAction?.blocklist == true
+                pendingQueueAction?.searchAgain != nil
+                    ? "This removes \"\(pendingQueueAction?.title ?? "this item")\", adds it to Radarr's blocklist and searches for another release."
+                    : pendingQueueAction?.blocklist == true
                     ? "This will remove \"\(pendingQueueAction?.title ?? "this item")\" from the queue and add it to Radarr's blocklist."
                     : "This will remove \"\(pendingQueueAction?.title ?? "this item")\" from the Radarr queue."
             )
@@ -805,7 +813,8 @@ struct RadarrMovieDetailView: View {
                     isInLibrary: isInLibrary,
                     onEdit: { showEditSheet = true },
                     onSetResolution: { importIssueResolution = $0 },
-                    onSetPendingAction: { pendingQueueAction = $0 }
+                    onSetPendingAction: { pendingQueueAction = $0 },
+                    onCheckAgain: { Task { await checkImportAgain(item) } }
                 )
             }
             .id("importIssues")
@@ -1170,7 +1179,7 @@ struct RadarrMovieDetailView: View {
         return arrDetailIsActiveQueueItem(item, linkedTorrent: torrent, linkedSABJob: sabJob)
     }
 
-    private func handleQueueIssueAction(id: Int, instanceID: UUID?, blocklist: Bool) async {
+    private func handleQueueIssueAction(id: Int, instanceID: UUID?, blocklist: Bool, searchAgain: ArrQueueItem? = nil) async {
         let actionID = "\(instanceID?.uuidString ?? "unscoped"):\(id)"
         queueActionInFlightIDs.insert(actionID)
         defer { queueActionInFlightIDs.remove(actionID) }
@@ -1181,6 +1190,15 @@ struct RadarrMovieDetailView: View {
             if blocklist {
                 await serviceManager.loadBlocklist()
             }
+            if let searchAgain, let instanceID {
+                do {
+                    try await serviceManager.searchAgain(for: searchAgain, service: .radarr, instanceID: instanceID)
+                    InAppNotificationCenter.shared.showSuccess(title: "Blocklisted", message: "Searching for another release.")
+                } catch {
+                    InAppNotificationCenter.shared.showError(title: "Search Failed", message: error.localizedDescription)
+                }
+                return
+            }
             InAppNotificationCenter.shared.showSuccess(
                 title: blocklist ? "Blocked" : "Removed",
                 message: blocklist
@@ -1189,6 +1207,26 @@ struct RadarrMovieDetailView: View {
             )
         } else if let error = viewModel.error, !error.isEmpty {
             InAppNotificationCenter.shared.showError(title: "Queue Action Failed", message: error)
+        }
+    }
+
+    /// The issue card's Check Again: the server retries the import, then the
+    /// queue is re-read to say whether it went through.
+    private func checkImportAgain(_ record: ArrInstanced<ArrQueueItem>) async {
+        queueActionInFlightIDs.insert(record.id)
+        defer { queueActionInFlightIDs.remove(record.id) }
+        do {
+            try await serviceManager.checkImportsAgain(service: .radarr, instanceID: record.instance.id)
+        } catch {
+            InAppNotificationCenter.shared.showError(title: "Check Failed", message: error.localizedDescription)
+            return
+        }
+        await viewModel.loadQueue()
+        let stillStuck = importIssueQueueItems.contains { $0.id == record.id }
+        if stillStuck {
+            InAppNotificationCenter.shared.showError(title: "Still Not Imported", message: "Radarr checked again and couldn’t import it.")
+        } else {
+            InAppNotificationCenter.shared.showSuccess(title: "Imported", message: record.value.title ?? "The download was imported.")
         }
     }
 

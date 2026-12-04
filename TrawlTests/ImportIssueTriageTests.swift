@@ -299,3 +299,36 @@ struct DownloadImportStatusTests {
         return ArrInstanced(item, on: instance, elementID: "\(id)")
     }
 }
+
+/// The issue card leads with the one fix for its cause - the same fixes Issues
+/// offers per group - and falls back to its menu when that fix can't run here.
+struct ImportIssueCardFixTests {
+    @Test("Each cause leads with its own fix")
+    func eachCauseLeadsWithItsFix() {
+        #expect(ImportIssueCardFix.primary(for: .cantMatch, hasImportPath: true, canBlocklist: true) == .manualImport)
+        #expect(ImportIssueCardFix.primary(for: .other, hasImportPath: true, canBlocklist: true) == .manualImport)
+        #expect(ImportIssueCardFix.primary(for: .path, hasImportPath: true, canBlocklist: true) == .checkAgain)
+        #expect(ImportIssueCardFix.primary(for: .alreadyHave, hasImportPath: true, canBlocklist: true) == .remove)
+        #expect(ImportIssueCardFix.primary(for: .badRelease, hasImportPath: true, canBlocklist: true) == .blocklistAndSearch)
+        #expect(ImportIssueCardFix.primary(for: .deadDownload, hasImportPath: false, canBlocklist: true) == .blocklistAndSearch)
+    }
+
+    @Test("A fix that can't run here isn't offered as the lead")
+    func unavailableFixFallsBack() {
+        // Manual Import needs the folder the Arr would import from.
+        #expect(ImportIssueCardFix.primary(for: .cantMatch, hasImportPath: false, canBlocklist: true) == nil)
+        #expect(ImportIssueCardFix.primary(for: .other, hasImportPath: false, canBlocklist: true) == nil)
+        // A release the Arr can't blocklist can still be removed.
+        #expect(ImportIssueCardFix.primary(for: .badRelease, hasImportPath: true, canBlocklist: false) == .remove)
+    }
+
+    @Test("The single-download advice names the service that reported it")
+    func detailExplanationNamesTheService() {
+        #expect(ImportIssueCause.cantMatch.detailExplanation(service: "Radarr").hasPrefix("Radarr couldn’t match"))
+        #expect(ImportIssueCause.path.detailExplanation(service: "Sonarr").hasPrefix("Sonarr can’t see"))
+        // Every cause has advice, so no card renders an empty line.
+        for cause in ImportIssueCause.allCases {
+            #expect(!cause.detailExplanation(service: "Radarr").isEmpty)
+        }
+    }
+}

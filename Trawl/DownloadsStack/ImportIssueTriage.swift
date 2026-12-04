@@ -46,6 +46,25 @@ nonisolated enum ImportIssueCause: String, CaseIterable, Identifiable, Sendable 
         }
     }
 
+    /// The same advice for one download rather than a group, naming the service
+    /// that reported it. Read on the issue card and on the download's own screen.
+    func detailExplanation(service: String) -> String {
+        switch self {
+        case .path:
+            "\(service) can’t see the files where the download client saved them. Usually a remote path mapping or a permission - fix that, then check again."
+        case .alreadyHave:
+            "Not an upgrade on the file you already have. Removing deletes the download, not your library."
+        case .badRelease:
+            "Files are missing, or it’s only a sample or archive. Blocklisting stops it being grabbed again and searches for another."
+        case .deadDownload:
+            "The download never finished. Blocklisting lets the next search pick a different release."
+        case .cantMatch:
+            "\(service) couldn’t match the file to a title. Pick it in Manual Import, then tap Import."
+        case .other:
+            "Trawl doesn’t recognise this message. Read what \(service) said below."
+        }
+    }
+
     var systemImage: String {
         switch self {
         case .path: "folder.badge.questionmark"
@@ -391,6 +410,93 @@ struct ImportIssueGroupHeader: View {
     }
 }
 
+// MARK: - One issue's fix
+
+/// The button an import issue leads with on its card: the one thing that clears
+/// that cause. The card used to offer four unlabelled icons and a hint about
+/// root folders, whatever the cause, so the fix was there but not findable.
+nonisolated enum ImportIssueCardFix: Equatable, Sendable {
+    case manualImport
+    case checkAgain
+    case remove
+    case blocklistAndSearch
+
+    var title: String {
+        switch self {
+        case .manualImport: "Manual Import"
+        case .checkAgain: "Check Again"
+        case .remove: "Remove Download"
+        case .blocklistAndSearch: "Blocklist and Search"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .manualImport: "tray.and.arrow.down.fill"
+        case .checkAgain: "arrow.clockwise"
+        case .remove: "trash"
+        case .blocklistAndSearch: "hand.raised.fill"
+        }
+    }
+
+    /// `nil` when the cause's fix isn't available for this row - Manual Import
+    /// needs the path the Arr would import from, and a blocklist needs a release
+    /// the Arr can blocklist. The card then leads with its menu alone.
+    static func primary(for cause: ImportIssueCause, hasImportPath: Bool, canBlocklist: Bool) -> ImportIssueCardFix? {
+        switch cause {
+        case .path: .checkAgain
+        case .alreadyHave: .remove
+        case .badRelease, .deadDownload: canBlocklist ? .blocklistAndSearch : .remove
+        case .cantMatch, .other: hasImportPath ? .manualImport : nil
+        }
+    }
+}
+
+extension ArrServiceManager {
+    /// Asks one server to look at its finished downloads again
+    /// (`RefreshMonitoredDownloads`), which retries their imports. Waits for the
+    /// command to finish so a queue re-read afterwards sees the outcome.
+    func checkImportsAgain(service: ArrServiceType, instanceID: UUID) async throws {
+        let command: ArrCommand
+        switch service {
+        case .sonarr:
+            guard let client = sonarrClient(for: instanceID) ?? sonarrClient else { return }
+            command = try await client.postCommandAndWait(name: "RefreshMonitoredDownloads", timeout: .seconds(60))
+        case .radarr:
+            guard let client = radarrClient(for: instanceID) ?? radarrClient else { return }
+            command = try await client.postCommandAndWait(name: "RefreshMonitoredDownloads", timeout: .seconds(60))
+        default:
+            return
+        }
+        if command.status?.lowercased() == "failed" {
+            throw ImportCheckFailed(errorDescription: command.exception ?? command.message ?? "The server couldn’t finish checking its downloads.")
+        }
+    }
+
+    /// Searches for another release of what a removed queue row was for: the
+    /// episode, else the series, else the film.
+    func searchAgain(for item: ArrQueueItem, service: ArrServiceType, instanceID: UUID) async throws {
+        switch service {
+        case .sonarr:
+            guard let client = sonarrClient(for: instanceID) ?? sonarrClient else { return }
+            if let episodeId = item.episodeId {
+                _ = try await client.searchEpisodes(episodeIds: [episodeId])
+            } else if let seriesId = item.seriesId {
+                _ = try await client.searchSeries(seriesId: seriesId)
+            }
+        case .radarr:
+            guard let client = radarrClient(for: instanceID) ?? radarrClient, let movieId = item.movieId else { return }
+            _ = try await client.searchMovie(movieIds: [movieId])
+        default:
+            return
+        }
+    }
+}
+
+private struct ImportCheckFailed: LocalizedError {
+    let errorDescription: String?
+}
+
 // MARK: - A download's import, seen from the download
 
 /// What Sonarr or Radarr is doing with one client download, matched on the
@@ -469,10 +575,26 @@ extension ArrServiceManager {
 /// to fix it. Shared by `TorrentDetailView` and `SABnzbdJobDetailView` so the two
 /// cannot disagree about the same download.
 struct DownloadLibrarySection: View {
+    /// Optional: the download screens also open where no Arr stack is injected.
+    @Environment(ArrServiceManager.self) private var serviceManager: ArrServiceManager?
+    @State private var manualImport: ArrQueueImportIssueResolution?
+
     let status: DownloadImportStatus
     let title: String?
 
     private var mediaTitle: String { title ?? (status.isMovie ? "Movie" : "Series") }
+
+    private var importPath: String? {
+        status.record.value.outputPath.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    /// The same lead fix the film's issue card offers. Only Manual Import is run
+    /// from here: the others change the queue and belong beside it, on the card.
+    private var fix: ImportIssueCardFix? {
+        status.problem.flatMap {
+            ImportIssueCardFix.primary(for: $0, hasImportPath: importPath != nil, canBlocklist: status.record.value.canBeBlocklisted)
+        }
+    }
 
     var body: some View {
         Section {
@@ -481,7 +603,7 @@ struct DownloadLibrarySection: View {
                     Label(problem.title, systemImage: problem.systemImage)
                         .font(.headline)
                         .foregroundStyle(.orange)
-                    Text("Downloaded, but \(status.serviceName) hasn’t added it to your library. \(problem.explanation)")
+                    Text("Downloaded, but not in your library yet. \(problem.detailExplanation(service: status.serviceName))")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                     if let said = status.messages.first {
@@ -494,12 +616,30 @@ struct DownloadLibrarySection: View {
                 .padding(.vertical, 2)
                 .accessibilityElement(children: .combine)
             }
+            if fix == .manualImport, let importPath, serviceManager != nil {
+                Button {
+                    manualImport = ArrQueueImportIssueResolution(
+                        id: status.record.value.id,
+                        path: importPath,
+                        service: status.record.instance.serviceType,
+                        libraryItemID: status.record.value.movieId ?? status.record.value.seriesId,
+                        title: status.record.value.title ?? mediaTitle,
+                        status: "Import Pending",
+                        message: status.messages.first ?? status.problem?.title ?? "",
+                        rootFolder: nil
+                    )
+                } label: {
+                    Label(ImportIssueCardFix.manualImport.title, systemImage: ImportIssueCardFix.manualImport.systemImage)
+                        .fontWeight(.semibold)
+                }
+                .accessibilityIdentifier("download-manual-import")
+            }
             if let destination = status.destination {
                 NavigationLink {
                     ArrMediaDetailPane(destination: destination)
                 } label: {
                     Label(
-                        status.problem == nil ? "Open \(mediaTitle)" : "Fix in \(mediaTitle)",
+                        status.problem == nil || fix == .manualImport ? "Open \(mediaTitle)" : "Fix in \(mediaTitle)",
                         systemImage: status.isMovie ? "film" : "tv"
                     )
                 }
@@ -509,6 +649,15 @@ struct DownloadLibrarySection: View {
             HStack(spacing: 6) {
                 Image(systemName: "rectangle.stack")
                 Text("Library")
+            }
+        }
+        .sheet(item: $manualImport) { resolution in
+            if let serviceManager {
+                ArrQueueImportIssueResolutionSheet(
+                    resolution: resolution,
+                    serviceManager: serviceManager,
+                    onImportCompleted: { await serviceManager.refreshQueues() }
+                )
             }
         }
     }
