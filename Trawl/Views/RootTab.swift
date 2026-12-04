@@ -306,6 +306,31 @@ enum RootTab: Hashable, CaseIterable {
         compactTabs.filter { $0 != .search }
     }
 
+    /// The startup tab when none has been chosen. Launch and Settings both read it:
+    /// Settings once defaulted to Downloads while launch defaulted to Library, so a
+    /// fresh install opened on Library and showed a picker with nothing selected.
+    static let defaultStartupTab: RootTab = .library
+
+    /// The tab a stored startup tab names. Stored as a display name, from when the
+    /// setting offered the old tab bar; "Torrents" is Downloads' old name, and
+    /// anything unknown is the default.
+    static func storedStartupTab(_ stored: String) -> RootTab {
+        let name = stored == "Torrents" ? RootTab.downloads.displayName : stored
+        return allCases.first { $0.displayName == name } ?? defaultStartupTab
+    }
+
+    /// The tab-bar tab a stored startup tab opens, and the library scope to show.
+    ///
+    /// Always one of `startupChoices`, so the Settings picker can show the tab the
+    /// app really opens on: Series and Movies are Library with that scope, and
+    /// Downloads, which is not a tab, is the default.
+    static func compactStartup(stored: String) -> (tab: RootTab, scope: LibraryScope?) {
+        if let mapped = compactTab(for: storedStartupTab(stored)), startupChoices.contains(mapped.tab) {
+            return mapped
+        }
+        return (defaultStartupTab, nil)
+    }
+
     /// What a stored startup tab, or a tab another part of the app asks for, means
     /// on the iPhone tab bar - which has no Series, Movies or Downloads tab.
     ///

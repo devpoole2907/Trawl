@@ -15,7 +15,7 @@ struct SettingsView: View {
     @Query private var servers: [ServerProfile]
     @Query private var arrProfiles: [ArrServiceProfile]
     @State private var viewModel = SettingsViewModel()
-    @AppStorage("startupTab") private var startupTab: String = RootTab.downloads.displayName
+    @AppStorage("startupTab") private var startupTab: String = RootTab.defaultStartupTab.displayName
     @Environment(\.hasTabBarChrome) private var hasTabBarChrome
     @AppStorage("themeOverride") private var themeOverride: ThemeOverride = .system
     @AppStorage("hapticsEnabled") private var hapticsEnabled = true
@@ -213,6 +213,15 @@ struct SettingsView: View {
 
     // MARK: - Form
 
+    /// The startup tab as the tab bar resolves it. Choosing writes the plain
+    /// display name launch reads.
+    private var startupChoice: Binding<RootTab> {
+        Binding(
+            get: { RootTab.compactStartup(stored: startupTab).tab },
+            set: { startupTab = $0.displayName }
+        )
+    }
+
     private var settingsForm: some View {
         Form {
             Section("Services") {
@@ -396,10 +405,15 @@ struct SettingsView: View {
                 // is a column of the iPad split view, and a column that narrow is
                 // compact no matter how wide the window around it is - so the picker
                 // appeared in exactly the chrome it was meant to be hidden from.
+                //
+                // The picker shows the tab launch resolves to, not the raw stored
+                // name: an old "Downloads" or "Movies" is not one of its choices, and
+                // a Picker with no matching tag shows nothing selected. Reading it
+                // does not rewrite it, so a stored Movies keeps its Movies scope.
                 if hasTabBarChrome {
-                    Picker("Startup Tab", selection: $startupTab) {
+                    Picker("Startup Tab", selection: startupChoice) {
                         ForEach(RootTab.startupChoices, id: \.self) { tab in
-                            Text(tab.displayName).tag(tab.displayName)
+                            Text(tab.displayName).tag(tab)
                         }
                     }
                 }

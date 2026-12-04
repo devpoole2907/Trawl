@@ -193,6 +193,16 @@ final class MoreSettingsBreadthUITests: XCTestCase {
                 startupTab.waitForExistence(in: app, timeout: 5),
                 "With a tab bar, Settings should offer the Startup Tab choice."
             )
+            // Each launch clears the stored choice, so this is a fresh install, which
+            // opens on Library. The picker once defaulted to Downloads - not one of
+            // its choices - and showed nothing selected.
+            // The row's text and its button both carry the name; the button's label
+            // appends the selection, and is the bare name when nothing is selected.
+            let picker = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Startup Tab")).firstMatch
+            XCTAssertTrue(
+                picker.label.contains("Library"),
+                "The picker should show the tab the app opens on; it reads \"\(picker.label)\"."
+            )
         }
     }
 

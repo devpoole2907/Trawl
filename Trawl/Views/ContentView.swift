@@ -83,7 +83,7 @@ struct ContentView: View {
     @State private var connectionError: String?
     @State private var isConnecting = false
     @State private var isInWelcomeFlow = true
-    @AppStorage("startupTab") private var startupTab: String = RootTab.library.displayName
+    @AppStorage("startupTab") private var startupTab: String = RootTab.defaultStartupTab.displayName
     @AppStorage("themeOverride") private var themeOverride: ThemeOverride = .system
     @AppStorage("hapticsEnabled") private var hapticsEnabled = true
     @State private var selectedTab: RootTab = .library
@@ -1556,19 +1556,14 @@ struct ContentView: View {
 
     /// The tab to open on launch.
     ///
-    /// Stored as a display name, from when the setting offered the old tab bar.
-    /// Series and Movies become Library with that scope; Downloads, which is not a
-    /// tab any more, becomes Library. The sidebar has no Library row, so there it is
+    /// On the tab bar this is `RootTab.compactStartup(stored:)`, the same tab the
+    /// Settings picker shows. The sidebar has no Library row, so there Library is
     /// Series, as it always was for a library-first start.
     static func startupSelection(stored: String, isCompact: Bool, scope: inout LibraryScope) -> RootTab {
-        let name = stored == "Torrents" ? RootTab.downloads.displayName : stored
-        let tab = RootTab.allCases.first { $0.displayName == name } ?? .library
-        guard isCompact else { return tab.sidebarDestination }
-        if let mapped = RootTab.compactTab(for: tab) {
-            if let newScope = mapped.scope { scope = newScope }
-            return mapped.tab
-        }
-        return .library
+        guard isCompact else { return RootTab.storedStartupTab(stored).sidebarDestination }
+        let startup = RootTab.compactStartup(stored: stored)
+        if let newScope = startup.scope { scope = newScope }
+        return startup.tab
     }
 
     /// Where a `trawl://` host leads. `nil` for hosts the app does not know.

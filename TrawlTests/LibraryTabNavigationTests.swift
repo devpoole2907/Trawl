@@ -59,6 +59,20 @@ struct LibraryTabNavigationTests {
         #expect(ContentView.startupSelection(stored: "Downloads", isCompact: false, scope: &scope) == .downloads)
     }
 
+    /// Settings' picker can only show a tab it offers. A fresh install starts on
+    /// Library, and every value an older version stored - or anything unknown -
+    /// resolves to one of the picker's choices rather than to nothing selected.
+    @Test func everyStoredStartupTabIsAPickerChoice() {
+        #expect(RootTab.compactStartup(stored: RootTab.defaultStartupTab.displayName).tab == .library)
+        for stored in ["Downloads", "Torrents", "Series", "Movies", "Library", "Calendar", "More", "Search", "Health", "nonsense", ""] {
+            let shown = RootTab.compactStartup(stored: stored).tab
+            #expect(RootTab.startupChoices.contains(shown), "\"\(stored)\" resolves to \(shown), which the picker does not offer")
+            var scope = LibraryScope.all
+            #expect(ContentView.startupSelection(stored: stored, isCompact: true, scope: &scope) == shown, "\"\(stored)\"")
+        }
+        #expect(RootTab.compactStartup(stored: "Movies").scope == .movies)
+    }
+
     /// Every host the widgets and the push worker send.
     @Test func deepLinkHostsResolve() {
         #expect(ContentView.deepLinkTarget(host: "downloads") == .downloads)
