@@ -368,7 +368,7 @@ struct ContentView: View {
 
             if !hasSetStartupTab {
                 selectedTab = Self.startupSelection(
-                    stored: startupTab,
+                    stored: RootTab.launchStartup(stored: startupTab),
                     isCompact: hSizeClass == .compact,
                     scope: &libraryScope
                 )

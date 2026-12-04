@@ -73,6 +73,18 @@ struct LibraryTabNavigationTests {
         #expect(RootTab.compactStartup(stored: "Movies").scope == .movies)
     }
 
+    /// The Startup Tab choice is hidden for now, so launch opens Library whatever an
+    /// earlier version stored: a stored Calendar or More could not be changed back.
+    @Test func aHiddenStartupChoiceIsNotHonoured() {
+        #expect(!RootTab.offersStartupTabChoice)
+        for stored in ["Calendar", "More", "Downloads", "Movies", "Library", ""] {
+            let launched = RootTab.launchStartup(stored: stored)
+            var scope = LibraryScope.all
+            #expect(ContentView.startupSelection(stored: launched, isCompact: true, scope: &scope) == .library, "\"\(stored)\"")
+            #expect(scope == .all, "\"\(stored)\" should not narrow Library")
+        }
+    }
+
     /// Every host the widgets and the push worker send.
     @Test func deepLinkHostsResolve() {
         #expect(ContentView.deepLinkTarget(host: "downloads") == .downloads)

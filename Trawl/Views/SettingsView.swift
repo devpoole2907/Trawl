@@ -410,7 +410,9 @@ struct SettingsView: View {
                 // name: an old "Downloads" or "Movies" is not one of its choices, and
                 // a Picker with no matching tag shows nothing selected. Reading it
                 // does not rewrite it, so a stored Movies keeps its Movies scope.
-                if hasTabBarChrome {
+                //
+                // Hidden for now: `RootTab.offersStartupTabChoice`.
+                if RootTab.offersStartupTabChoice && hasTabBarChrome {
                     Picker("Startup Tab", selection: startupChoice) {
                         ForEach(RootTab.startupChoices, id: \.self) { tab in
                             Text(tab.displayName).tag(tab)

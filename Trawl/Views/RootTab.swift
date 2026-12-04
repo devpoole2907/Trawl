@@ -311,6 +311,17 @@ enum RootTab: Hashable, CaseIterable {
     /// fresh install opened on Library and showed a picker with nothing selected.
     static let defaultStartupTab: RootTab = .library
 
+    /// Whether Settings offers the Startup Tab choice. Hidden for now. While it is,
+    /// launch ignores a stored choice as well: one made before the setting was hidden
+    /// could no longer be changed. The resolvers below stay for when it comes back.
+    static let offersStartupTabChoice = false
+
+    /// The stored startup tab launch honours: the stored one while the choice is
+    /// offered, otherwise the default.
+    static func launchStartup(stored: String) -> String {
+        offersStartupTabChoice ? stored : defaultStartupTab.displayName
+    }
+
     /// The tab a stored startup tab names. Stored as a display name, from when the
     /// setting offered the old tab bar; "Torrents" is Downloads' old name, and
     /// anything unknown is the default.

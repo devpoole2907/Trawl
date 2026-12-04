@@ -169,14 +169,11 @@ final class MoreSettingsBreadthUITests: XCTestCase {
         }
     }
 
-    /// The Startup Tab picker only exists where there are tabs to start on. It follows
-    /// `hasTabBarChrome`, not the size class: Settings is a split-view column on iPad,
-    /// a column that narrow reads compact, and the size-class version showed the picker
-    /// in exactly the chrome it was meant to be hidden from. Theme sits in the same
-    /// section, so finding it proves the section rendered before the picker's absence
-    /// is believed.
+    /// The Startup Tab choice is hidden for now (`RootTab.offersStartupTabChoice`), on
+    /// every chrome. Theme sits in the same section, so finding it proves the section
+    /// rendered before the picker's absence is believed.
     @MainActor
-    func testStartupTabPickerFollowsTheTabBarChrome() async throws {
+    func testSettingsDoesNotOfferAStartupTab() async throws {
         let sonarr = try await SonarrFixtureServer(seriesJSON: "[]")
         sonarrServer = sonarr
         let app = launchApp(sonarr: sonarr)
@@ -184,26 +181,10 @@ final class MoreSettingsBreadthUITests: XCTestCase {
 
         let theme = firstElement(labelContaining: "Theme", in: app)
         XCTAssertTrue(theme.waitForExistence(in: app, timeout: 10), "Settings should render its Appearance section.")
-
-        let startupTab = firstElement(labelContaining: "Startup Tab", in: app)
-        if TrawlChrome.isSidebar {
-            XCTAssertFalse(startupTab.exists, "The sidebar chrome has no tab bar, so there is no startup tab to choose.")
-        } else {
-            XCTAssertTrue(
-                startupTab.waitForExistence(in: app, timeout: 5),
-                "With a tab bar, Settings should offer the Startup Tab choice."
-            )
-            // Each launch clears the stored choice, so this is a fresh install, which
-            // opens on Library. The picker once defaulted to Downloads - not one of
-            // its choices - and showed nothing selected.
-            // The row's text and its button both carry the name; the button's label
-            // appends the selection, and is the bare name when nothing is selected.
-            let picker = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Startup Tab")).firstMatch
-            XCTAssertTrue(
-                picker.label.contains("Library"),
-                "The picker should show the tab the app opens on; it reads \"\(picker.label)\"."
-            )
-        }
+        XCTAssertFalse(
+            firstElement(labelContaining: "Startup Tab", in: app).exists,
+            "The Startup Tab choice is hidden for now."
+        )
     }
 
     /// Covers More → Integrations & Automation → Remote Path Mappings. This route fans
