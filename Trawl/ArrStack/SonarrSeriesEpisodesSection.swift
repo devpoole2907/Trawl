@@ -16,6 +16,9 @@ struct SonarrSeriesEpisodesSection<SeasonDestination: View>: View {
     @Bindable var viewModel: SonarrViewModel
     let series: SonarrSeries?
     let seasonNumbers: [Int]
+    /// The season to open on instead of the newest - Library's Watching row asks
+    /// for the one the viewer's next episode is in. Ignored once the user picks.
+    var initialSeason: Int? = nil
     let episodes: [SonarrEpisode]
     let bazarrEpisodes: [BazarrEpisode]
     let bazarrClient: BazarrAPIClient?
@@ -34,6 +37,7 @@ struct SonarrSeriesEpisodesSection<SeasonDestination: View>: View {
 
     private var selectedSeason: Int? {
         if let pickedSeason, seasonNumbers.contains(pickedSeason) { return pickedSeason }
+        if let initialSeason, seasonNumbers.contains(initialSeason) { return initialSeason }
         return SonarrEpisodeProgress.defaultSeason(seasonNumbers: seasonNumbers, episodes: episodes, now: now)
     }
 

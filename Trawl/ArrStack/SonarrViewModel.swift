@@ -286,6 +286,35 @@ final class SonarrViewModel: ArrMediaLibraryViewModel<SonarrAPIClient, SonarrFil
         capture(failure, notificationTitle: "Episode Load Failed")
     }
 
+    /// Loads several series' episodes at once, for Library's Watching row, which
+    /// needs to know whether the next episode is on disk. Leaves
+    /// `isLoadingEpisodes` alone - that belongs to an open detail screen - and is
+    /// quiet on failure, since a missing badge is the only loss. Series already
+    /// loaded are skipped unless `force`.
+    func prefetchEpisodes(for copies: [ArrScopedID], force: Bool = false) async {
+        let wanted = Array(Set(copies.filter { force || episodes[$0] == nil }))
+        guard !wanted.isEmpty else { return }
+        let clients = wanted.map { (key: $0, client: client(for: $0.instanceID)) }
+        let loaded = await withTaskGroup(of: (ArrScopedID, [SonarrEpisode]?).self) { group in
+            for item in clients {
+                guard let client = item.client else { continue }
+                let key = item.key
+                group.addTask {
+                    let list = try? await client.getEpisodes(seriesId: key.id)
+                    return (key, list?.stamped(with: key.instanceID))
+                }
+            }
+            var results: [(ArrScopedID, [SonarrEpisode])] = []
+            for await (key, list) in group {
+                if let list { results.append((key, list)) }
+            }
+            return results
+        }
+        for (key, list) in loaded {
+            episodes[key] = list
+        }
+    }
+
     func toggleEpisodeMonitored(_ episode: SonarrEpisode) async {
         // The episode's own server: both Sonarrs number episodes from one sequence,
         // so the active client would flip a different show's episode on the other.
@@ -415,9 +444,11 @@ final class SonarrViewModel: ArrMediaLibraryViewModel<SonarrAPIClient, SonarrFil
         }
     }
 
+    /// `instanceID` names the server that issued `seriesId`; nil keeps the bound
+    /// client, as the series screen has always used.
     @discardableResult
-    func searchSeason(seriesId: Int, seasonNumber: Int) async -> Bool {
-        guard let client else {
+    func searchSeason(seriesId: Int, seasonNumber: Int, instanceID: UUID? = nil) async -> Bool {
+        guard let client = client(for: instanceID) else {
             self.error = ArrServiceError.clientNotAvailable.errorDescription
             return false
         }

@@ -14,8 +14,10 @@ final class LibraryTabJourneyUITests: XCTestCase {
     private var sonarr: SonarrFixtureServer?
     private var radarr: RadarrFixtureServer?
     private var qbittorrent: QBittorrentFixtureServer?
+    private var jellyfin: JellyfinUIFixtureServer?
 
     private static let seriesTitle = "Library Fixture Show"
+    private static let seriesTVDB = 424242
 
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -26,6 +28,7 @@ final class LibraryTabJourneyUITests: XCTestCase {
         sonarr?.stop(); sonarr = nil
         radarr?.stop(); radarr = nil
         qbittorrent?.stop(); qbittorrent = nil
+        jellyfin?.stop(); jellyfin = nil
         super.tearDown()
     }
 
@@ -33,17 +36,40 @@ final class LibraryTabJourneyUITests: XCTestCase {
     private func launch(
         showingTip tipID: String? = nil,
         withDownloads: Bool = false,
-        radarrQueueJSON: String? = nil
+        radarrQueueJSON: String? = nil,
+        watchedFinale: Bool = false
     ) async throws -> XCUIApplication {
-        let series = #"""
+        let shelfSeries = #"""
+        [{"id":1,"title":"\#(Self.seriesTitle)","sortTitle":"library fixture show","status":"continuing","ended":false,
+          "network":"Fixture Net","year":2020,"path":"/tv/Library Fixture Show","qualityProfileId":1,"monitored":true,
+          "tvdbId":\#(Self.seriesTVDB),"tags":[],"seriesType":"standard","images":[],
+          "seasons":[{"seasonNumber":1,"monitored":true,"statistics":{"episodeFileCount":2,"episodeCount":2,"totalEpisodeCount":2,"previousAiring":"2020-01-08T01:00:00Z"}},
+                     {"seasonNumber":2,"monitored":false,"statistics":{"episodeFileCount":0,"episodeCount":0,"totalEpisodeCount":2,"previousAiring":"2021-01-08T01:00:00Z"}}],
+          "statistics":{"seasonCount":2,"episodeFileCount":2,"episodeCount":2,"totalEpisodeCount":4,"sizeOnDisk":2000,"percentOfEpisodes":100}}]
+        """#
+        let shelfEpisodes = #"""
+        [{"id":11,"seriesId":1,"seasonNumber":1,"episodeNumber":1,"title":"Pilot","hasFile":true,"monitored":true,"airDateUtc":"2020-01-01T01:00:00Z"},
+         {"id":12,"seriesId":1,"seasonNumber":1,"episodeNumber":2,"title":"Fixture Finale","hasFile":true,"monitored":true,"airDateUtc":"2020-01-08T01:00:00Z"},
+         {"id":21,"seriesId":1,"seasonNumber":2,"episodeNumber":1,"title":"Return","hasFile":false,"monitored":false,"airDateUtc":"2021-01-01T01:00:00Z"},
+         {"id":22,"seriesId":1,"seasonNumber":2,"episodeNumber":2,"title":"Second","hasFile":false,"monitored":false,"airDateUtc":"2021-01-08T01:00:00Z"}]
+        """#
+        let series = watchedFinale ? shelfSeries : #"""
         [{"id":1,"title":"\#(Self.seriesTitle)","sortTitle":"library fixture show","status":"continuing","ended":false,
           "network":"Fixture Net","year":2020,"path":"/tv/Library Fixture Show","qualityProfileId":1,"monitored":true,
           "tags":[],"seriesType":"standard","images":[],
           "seasons":[{"seasonNumber":1,"monitored":true,"statistics":{"episodeFileCount":1,"episodeCount":1,"totalEpisodeCount":1}}],
           "statistics":{"seasonCount":1,"episodeFileCount":1,"episodeCount":1,"totalEpisodeCount":1,"sizeOnDisk":1000,"percentOfEpisodes":100}}]
         """#
-        let sonarrServer = try await SonarrFixtureServer(seriesJSON: series, episodesJSON: "[]")
+        let sonarrServer = try await SonarrFixtureServer(seriesJSON: series, episodesJSON: watchedFinale ? shelfEpisodes : "[]")
         sonarr = sonarrServer
+
+        var jellyfinServer: JellyfinUIFixtureServer?
+        if watchedFinale {
+            jellyfinServer = try await JellyfinUIFixtureServer(watched: .init(
+                seriesName: Self.seriesTitle, tvdbID: Self.seriesTVDB, season: 1, episode: 2
+            ))
+            jellyfin = jellyfinServer
+        }
 
         var torrent: QBittorrentFixtureServer?
         if withDownloads {
@@ -64,6 +90,9 @@ final class LibraryTabJourneyUITests: XCTestCase {
             app.launchEnvironment["TRAWL_UITEST_QBITTORRENT_BASE_URL"] = torrent.baseURL
         }
         app.launchEnvironment["TRAWL_UITEST_TMDB_BASE_URL"] = "http://127.0.0.1:9"
+        if let jellyfinServer {
+            app.launchEnvironment["TRAWL_UITEST_JELLYFIN_BASE_URL"] = jellyfinServer.baseURL
+        }
         if let tipID {
             app.launchEnvironment["TRAWL_UITEST_SHOW_TIP"] = tipID
         }
@@ -158,6 +187,38 @@ final class LibraryTabJourneyUITests: XCTestCase {
             "A movie row in the whole library should open."
         )
         XCTAssertTrue(app.navigationBars[RadarrFixtureServer.movieTitle].waitForExistence(timeout: 20))
+    }
+
+    // MARK: - Watching
+
+    /// Library's Watching row, end to end through the production requests: the
+    /// fixture admin finished season 1 on Jellyfin, Jellyfin's series carries the
+    /// TVDB ID Sonarr knows the show by, and Sonarr's episodes say season 2 was
+    /// never downloaded. The card says so, and opens the show on season 2.
+    @MainActor
+    func testTheWatchingRowSaysWhatIsMissingAndOpensTheShowAtThatSeason() async throws {
+        let app = try await launch(watchedFinale: true)
+
+        let card = app.descendants(matching: .any).matching(NSPredicate(
+            format: "label CONTAINS %@ AND label CONTAINS %@",
+            Self.seriesTitle, "S2 not downloaded"
+        )).firstMatch
+        XCTAssertTrue(
+            card.waitForExistence(in: app, timeout: 25),
+            "The show the admin just finished should be in Watching, saying its next season isn't here."
+        )
+        XCTAssertTrue(card.label.contains("S1 E2"), "The card should say where they are up to; it reads \"\(card.label)\".")
+        let shelf = XCTAttachment(screenshot: app.screenshot())
+        shelf.name = "library-watching-row"
+        shelf.lifetime = .keepAlways
+        add(shelf)
+        XCTAssertTrue(tapWhenPossible(card, timeout: 10))
+
+        let seasonTwo = app.buttons["series-season-chip-2"]
+        XCTAssertTrue(seasonTwo.waitForExistence(in: app, timeout: 20), "The card should open the show.")
+        XCTAssertTrue(seasonTwo.isSelected, "The show should open on the season the viewer needs next.")
+        XCTAssertFalse(app.buttons["series-season-chip-1"].isSelected)
+        XCTAssertTrue(jellyfin?.requests.contains { $0.path == "/Items" && $0.hasQuery("Ids") } == true)
     }
 
     // MARK: - The other tabs

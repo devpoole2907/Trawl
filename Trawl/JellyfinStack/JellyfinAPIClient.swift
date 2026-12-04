@@ -296,6 +296,48 @@ actor JellyfinAPIClient {
         return response.items
     }
 
+    // MARK: - Watch activity
+
+    /// What one viewer is partway through. An admin token reads any user's by
+    /// passing their ID, so no viewer has to sign in to Trawl.
+    func getResumeItems(userId: String, limit: Int = 20) async throws -> [JellyfinWatchItem] {
+        let response: JellyfinWatchItemsResponse = try await get("/UserItems/Resume", params: [
+            "userId": userId,
+            "Limit": String(limit),
+            "MediaTypes": "Video",
+            "Fields": "ProviderIds",
+            "EnableUserData": "true"
+        ])
+        return response.items
+    }
+
+    /// The episodes and films one viewer finished most recently, newest first.
+    func getRecentlyPlayedItems(userId: String, limit: Int = 20) async throws -> [JellyfinWatchItem] {
+        let response: JellyfinWatchItemsResponse = try await get("/Items", params: [
+            "userId": userId,
+            "Recursive": "true",
+            "IsPlayed": "true",
+            "SortBy": "DatePlayed",
+            "SortOrder": "Descending",
+            "IncludeItemTypes": "Episode,Movie",
+            "Limit": String(limit),
+            "Fields": "ProviderIds",
+            "EnableUserData": "true"
+        ])
+        return response.items
+    }
+
+    /// Items by Jellyfin ID with their provider IDs. An episode carries the
+    /// episode's own TVDB ID, so its series is fetched to match it to Sonarr.
+    func getItemsByID(_ ids: [String]) async throws -> [JellyfinWatchItem] {
+        guard !ids.isEmpty else { return [] }
+        let response: JellyfinWatchItemsResponse = try await get("/Items", params: [
+            "Ids": ids.joined(separator: ","),
+            "Fields": "ProviderIds"
+        ])
+        return response.items
+    }
+
     func getDevices() async throws -> [JellyfinDeviceInfo] {
         let response: JellyfinDevicesResponse = try await get("/Devices")
         return response.items

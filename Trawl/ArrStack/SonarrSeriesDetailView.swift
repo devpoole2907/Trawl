@@ -22,6 +22,11 @@ struct SonarrSeriesDetailView: View {
     /// When `true` the view scrolls to the Import Issues card after appearing.
     /// Set by entry points that navigate here specifically to resolve an import issue.
     private let scrollToImportIssues: Bool
+    /// The season Episodes opens on, and scrolls to. Set by Library's Watching
+    /// row: the season the viewer's next episode is in.
+    private let openAtSeason: Int?
+    /// Latches once the season scroll has run, as the import-issue one does.
+    @State private var didScrollToSeason = false
 
     @State private var isFilesExpanded = false
     /// Latches once the import-issue scroll has been performed, so a later queue
@@ -110,11 +115,12 @@ struct SonarrSeriesDetailView: View {
     }
 
     /// Blended-library init - the title, wherever it lives.
-    init(mergeKey: ArrMergeKey, viewModel: SonarrViewModel) {
+    init(mergeKey: ArrMergeKey, openAtSeason: Int? = nil, viewModel: SonarrViewModel) {
         self.mergeKey = mergeKey
         self.seriesId = nil
         self.seriesInstanceID = nil
         self.scrollToImportIssues = false
+        self.openAtSeason = openAtSeason
         self.discoverSeries = nil
         self.viewModel = viewModel
         self.onAdded = nil
@@ -127,6 +133,7 @@ struct SonarrSeriesDetailView: View {
         self.seriesId = seriesId
         self.seriesInstanceID = instanceID
         self.scrollToImportIssues = scrollToImportIssues
+        self.openAtSeason = nil
         self.mergeKey = nil
         self.discoverSeries = nil
         self.viewModel = viewModel
@@ -143,6 +150,7 @@ struct SonarrSeriesDetailView: View {
         self.seriesId = nil
         self.seriesInstanceID = nil
         self.scrollToImportIssues = false
+        self.openAtSeason = nil
         self.viewModel = viewModel
         self.onAdded = onAdded
     }
@@ -351,6 +359,16 @@ struct SonarrSeriesDetailView: View {
                     guard !Task.isCancelled else { return }
                     didScrollToImportIssues = true
                     withAnimation { proxy.scrollTo("importIssues", anchor: .top) }
+                }
+                // Keyed on whether Episodes has anything to show: like the import
+                // issues above, it is empty when the screen first renders.
+                .task(id: seasonNumbers.contains(openAtSeason ?? -1)) {
+                    guard let openAtSeason, !didScrollToSeason,
+                          seasonNumbers.contains(openAtSeason) else { return }
+                    try? await Task.sleep(for: .milliseconds(350))
+                    guard !Task.isCancelled else { return }
+                    didScrollToSeason = true
+                    withAnimation { proxy.scrollTo("episodes", anchor: .top) }
                 }
             }
         }
@@ -831,6 +849,7 @@ struct SonarrSeriesDetailView: View {
                 loadingCard
             } else if !numbers.isEmpty {
                 episodesSection(series, seasonNumbers: numbers)
+                    .id("episodes")
             }
         }
 
@@ -978,6 +997,7 @@ struct SonarrSeriesDetailView: View {
             viewModel: viewModel,
             series: actionCopy ?? series,
             seasonNumbers: seasonNumbers,
+            initialSeason: openAtSeason,
             episodes: episodes,
             bazarrEpisodes: bazarrEpisodes,
             bazarrClient: bazarrClientForEpisodes,

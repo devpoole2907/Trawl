@@ -147,6 +147,29 @@ struct LibraryAllListView: View {
         moviesViewModel?.libraryEntries(filter: filter.moviesFilter, searchText: searchText, sort: sort.moviesSort) ?? []
     }
 
+    /// What each Jellyfin viewer is watching, matched against the whole library -
+    /// not the filtered list, which is about something else.
+    private var watchingCards: [LibraryWatchingCard] {
+        guard let activity = jellyfinManager.watchActivity else { return [] }
+        let queued = Set((seriesViewModel?.queueRecords ?? []).compactMap { record in
+            record.value.episodeId.map { ArrScopedID(record.instance.id, $0) }
+        })
+        return LibraryWatching.cards(
+            activity: activity,
+            series: seriesViewModel?.mergedEntries() ?? [],
+            movies: moviesViewModel?.mergedEntries() ?? [],
+            episodes: seriesViewModel?.episodes ?? [:],
+            queuedEpisodes: queued,
+            now: .now
+        )
+    }
+
+    /// The row belongs to the library as it opens. A filter or a search is
+    /// looking for something else, and the row would push the answer down.
+    private var showsWatching: Bool {
+        filter == .all && searchText.isEmpty && jellyfinManager.isConnected
+    }
+
     var body: some View {
         let series = seriesEntries
         let movies = movieEntries
@@ -173,6 +196,12 @@ struct LibraryAllListView: View {
                 detail(for: key)
                     .environment(syncService)
             }
+            .navigationDestination(for: LibraryWatchingDestination.self) { destination in
+                if let vm = seriesViewModel {
+                    SonarrSeriesDetailView(mergeKey: destination.key, openAtSeason: destination.season, viewModel: vm)
+                        .environment(syncService)
+                }
+            }
             .refreshable { await reload(force: true) }
             .background(LibraryAllBackground())
             .onAppear { updateTipEligibility(isEmpty: entries.isEmpty) }
@@ -184,6 +213,10 @@ struct LibraryAllListView: View {
             .onChange(of: scenePhase) { _, phase in
                 guard phase == .active else { return }
                 Task { await reload(force: false) }
+            }
+            // Jellyfin connects on its own schedule; Library can be on screen first.
+            .task(id: jellyfinManager.activeProfileID) {
+                await loadWatching(force: false)
             }
             .sheet(isPresented: $showMissing) {
                 NavigationStack {
@@ -233,6 +266,15 @@ struct LibraryAllListView: View {
             }
         } else {
             List {
+                if showsWatching {
+                    let cards = watchingCards
+                    if !cards.isEmpty {
+                        LibraryWatchingRow(cards: cards, seriesViewModel: seriesViewModel)
+                            .listRowInsets(EdgeInsets())
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
+                    }
+                }
                 ForEach(entries) { entry in
                     row(entry)
                         // As the Series and Movies lists do; a plain List otherwise
@@ -449,6 +491,15 @@ struct LibraryAllListView: View {
         if serviceManager.hasAnyConnectedBazarrInstance {
             await serviceManager.refreshActiveBazarrSubtitleCache()
         }
+        await loadWatching(force: force)
+    }
+
+    /// Jellyfin's activity, then the episodes of the shows in it, so each card can
+    /// say whether the next episode is there.
+    private func loadWatching(force: Bool) async {
+        guard jellyfinManager.isConnected else { return }
+        await jellyfinManager.loadWatchActivity(maxAge: force ? 0 : 300)
+        await seriesViewModel?.prefetchEpisodes(for: LibraryWatching.seriesCopies(in: watchingCards), force: force)
     }
 
     private func load<VM: ArrMediaListViewModel>(_ viewModel: VM?, maxAge: TimeInterval) async {

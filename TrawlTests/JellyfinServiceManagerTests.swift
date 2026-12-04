@@ -367,6 +367,94 @@ struct JellyfinServiceManagerTests {
         }
     }
 
+    // MARK: - Watch activity
+
+    /// Library's Watching row reads every enabled viewer's resume and played lists
+    /// with the admin token, then fetches the series their episodes belong to.
+    /// Payloads are the shapes Jellyfin 10.11 returned for these calls.
+    @Test("Watch activity reads each enabled viewer's history and their series' provider IDs, and is reused within its age")
+    func watchActivityReadsEveryViewer() async throws {
+        let server = try await JellyfinFixtureServer(label: "watch-activity") { request in
+            switch request.path {
+            case "/System/Info":
+                return .json(#"{"Id":"srv","ServerName":"Basement","Version":"10.11.4"}"#)
+            case "/Users":
+                return .json(#"""
+                [{"Id":"mum","Name":"Mum","Policy":{"IsDisabled":false}},
+                 {"Id":"dad","Name":"Dad","Policy":{"IsDisabled":false}},
+                 {"Id":"gone","Name":"Old Guest","Policy":{"IsDisabled":true}}]
+                """#)
+            case "/UserItems/Resume" where request.queryValue("userId") == "mum":
+                return .json(#"""
+                {"Items":[{"Id":"hf","Name":"Happy Feet","Type":"Movie","ProductionYear":2006,
+                  "ProviderIds":{"Imdb":"tt0366548","Tmdb":"9836"},
+                  "UserData":{"PlayedPercentage":50,"PlaybackPositionTicks":32562135000,"Played":false,
+                              "LastPlayedDate":"2026-12-04T10:00:00.0000000Z"}}],"TotalRecordCount":1}
+                """#)
+            case "/UserItems/Resume":
+                return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+            case "/Items" where request.queryValue("Ids") != nil:
+                return .json(#"""
+                {"Items":[{"Id":"greys","Name":"Grey's Anatomy","Type":"Series",
+                  "ProviderIds":{"Imdb":"tt0413573","Tmdb":"1416","Tvdb":"73762"}}],"TotalRecordCount":1}
+                """#)
+            case "/Items" where request.queryValue("userId") == "dad":
+                return .json(#"""
+                {"Items":[{"Id":"g227","Name":"Losing My Religion","Type":"Episode","SeriesId":"greys",
+                  "SeriesName":"Grey's Anatomy","IndexNumber":27,"ParentIndexNumber":2,
+                  "ProviderIds":{"Tvdb":"307725"},
+                  "UserData":{"PlaybackPositionTicks":0,"PlayCount":1,"Played":true,
+                              "LastPlayedDate":"2026-12-04T02:42:57.8798633Z"}}],"TotalRecordCount":1}
+                """#)
+            case "/Items":
+                return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+            default:
+                return .json(#"{}"#, status: 404)
+            }
+        }
+        defer { server.stop() }
+
+        let profile = Self.makeProfile(authMode: .apiKey, hostURL: server.baseURL)
+        try await Self.withStoredToken("good-api-key", for: profile) {
+            let manager = JellyfinServiceManager()
+            await manager.connectService(profile)
+            let now = try #require(JellyfinWatchDate.parse("2026-12-04T12:00:00Z"))
+
+            await manager.loadWatchActivity(maxAge: 300, now: now)
+            let activity = try #require(manager.watchActivity)
+
+            #expect(activity.viewers.map(\.viewer) == ["Mum", "Dad"], "A disabled account is not a viewer.")
+            #expect(activity.viewers[0].items.map(\.id) == ["hf"])
+            #expect(activity.viewers[0].items[0].userData?.playedPercentage == 50)
+            #expect(activity.viewers[1].items.map(\.id) == ["g227"])
+            #expect(activity.viewers[1].items[0].parentIndexNumber == 2)
+            #expect(activity.viewers[1].items[0].lastPlayed != nil, "Seven fractional digits still parse.")
+            #expect(activity.seriesProviderIDs["greys"]?["Tvdb"] == "73762")
+
+            let played = server.requests.filter { $0.path == "/Items" && $0.queryValue("IsPlayed") != nil }
+            #expect(Set(played.compactMap { $0.queryValue("userId") }) == ["mum", "dad"])
+            #expect(played.allSatisfy {
+                $0.queryValue("IsPlayed") == "true"
+                    && $0.queryValue("SortBy") == "DatePlayed"
+                    && $0.queryValue("SortOrder") == "Descending"
+                    && $0.queryValue("IncludeItemTypes") == "Episode,Movie"
+            })
+            #expect(!server.requests.contains { $0.queryValue("userId") == "gone" })
+            #expect(server.requests.first { $0.queryValue("Ids") != nil }?.queryValue("Ids") == "greys")
+
+            // Library appearing again a minute later reuses what it has.
+            let countBefore = server.requests.count
+            await manager.loadWatchActivity(maxAge: 300, now: now.addingTimeInterval(60))
+            #expect(server.requests.count == countBefore)
+            // Pull to refresh asks again.
+            await manager.loadWatchActivity(maxAge: 0, now: now.addingTimeInterval(60))
+            #expect(server.requests.count > countBefore)
+
+            manager.disconnect()
+            #expect(manager.watchActivity == nil)
+        }
+    }
+
     // MARK: - Helpers
 
     private static func makeProfile(authMode: JellyfinAuthMode, hostURL: String) -> JellyfinServiceProfile {

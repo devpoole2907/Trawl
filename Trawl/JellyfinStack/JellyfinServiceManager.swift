@@ -51,6 +51,30 @@ final class JellyfinServiceManager {
     /// the default request timeout.
     static let backupRequestTimeout: TimeInterval = 600
 
+    // MARK: Watch activity
+    /// What each viewer is watching, for Library's Watching row. Held here so the
+    /// row keeps its cards while Library is pushed over and comes back.
+    private(set) var watchActivity: JellyfinWatchActivity?
+    @ObservationIgnored private var isLoadingWatchActivity = false
+
+    /// Reloads when there is none or it is older than `maxAge`. Two requests per
+    /// viewer, so Library appearing again within a few minutes reuses what it has.
+    func loadWatchActivity(maxAge: TimeInterval = 300, now: Date = .now) async {
+        guard let client = activeClient, !isLoadingWatchActivity else { return }
+        if let watchActivity, now.timeIntervalSince(watchActivity.loadedAt) < maxAge { return }
+        let profileID = activeProfileID
+        isLoadingWatchActivity = true
+        defer { isLoadingWatchActivity = false }
+        do {
+            let activity = try await JellyfinWatchActivity.load(using: client, now: now)
+            // A reconnect to another server while this was loading owns the row now.
+            guard activeProfileID == profileID else { return }
+            watchActivity = activity
+        } catch {
+            // The row is an extra: a server that can't list its users shows none.
+        }
+    }
+
     func initialize(from profiles: [JellyfinServiceProfile]) async {
         guard let profile = profiles.first(where: { $0.isEnabled }) ?? profiles.first else {
             disconnect()
@@ -96,6 +120,7 @@ final class JellyfinServiceManager {
                 return
             }
 
+            if activeProfileID != profile.id { watchActivity = nil }
             activeClient = client
             activeProfileID = profile.id
             isConnected = true
@@ -119,6 +144,7 @@ final class JellyfinServiceManager {
         isConnecting = false
         cachedUserCount = nil
         cachedSystemInfo = nil
+        watchActivity = nil
         requiresReauthentication = false
         reauthenticationProfileID = nil
     }
@@ -164,6 +190,7 @@ final class JellyfinServiceManager {
         isConnected = false
         cachedUserCount = nil
         cachedSystemInfo = nil
+        watchActivity = nil
     }
 
     private func missingTokenMessage(for profile: JellyfinServiceProfile) -> String {
