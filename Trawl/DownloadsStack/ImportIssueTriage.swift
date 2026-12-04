@@ -390,3 +390,142 @@ struct ImportIssueGroupHeader: View {
         }
     }
 }
+
+// MARK: - A download's import, seen from the download
+
+/// What Sonarr or Radarr is doing with one client download, matched on the
+/// download ID it recorded at grab time.
+///
+/// The download client and the Arr each tell half the story: SABnzbd says a job
+/// is Completed, Radarr says it can't import it. Shown apart, the Completed row
+/// and the job's detail read as done while the same download sits in Issues.
+/// This is the join, so the client's row and screen can say the import is stuck.
+struct DownloadImportStatus {
+    let record: ArrInstanced<ArrQueueItem>
+    /// Set when the import is stuck; `nil` while it is grabbed and going normally.
+    let problem: ImportIssueCause?
+    let messages: [String]
+
+    var serviceName: String { record.instance.serviceType.displayName }
+    var isMovie: Bool { record.value.movieId != nil }
+
+    /// The film or series, opened on its import issues when there are any.
+    var destination: ArrMediaDestination? {
+        if problem != nil {
+            return record.value.arrMediaDestination(instanceID: record.instance.id)
+        }
+        if let movieId = record.value.movieId {
+            return .movie(id: movieId, instanceID: record.instance.id)
+        }
+        if let seriesId = record.value.seriesId {
+            return .series(id: seriesId, instanceID: record.instance.id)
+        }
+        return nil
+    }
+
+    static func find(downloadID: String, in queue: [ArrInstanced<ArrQueueItem>]) -> DownloadImportStatus? {
+        let matches = queue.filter {
+            $0.value.downloadId?.trimmingCharacters(in: .whitespacesAndNewlines)
+                .caseInsensitiveCompare(downloadID) == .orderedSame
+        }
+        // A season pack is one download and many queue rows; a stuck one wins.
+        guard let record = matches.first(where: { $0.value.isImportIssueQueueItem })
+            ?? matches.first(where: { $0.value.seriesId != nil || $0.value.movieId != nil })
+            ?? matches.first else { return nil }
+        guard record.value.isImportIssueQueueItem else {
+            // Nothing wrong and nothing to open: no section at all.
+            guard record.value.seriesId != nil || record.value.movieId != nil else { return nil }
+            return DownloadImportStatus(record: record, problem: nil, messages: [])
+        }
+        let messages = ImportIssueTriage.messages(of: record.value)
+        return DownloadImportStatus(
+            record: record,
+            problem: ImportIssueTriage.cause(messages: messages, trackedDownloadState: record.value.trackedDownloadState),
+            messages: messages
+        )
+    }
+}
+
+extension ArrServiceManager {
+    /// See `DownloadImportStatus`.
+    func importStatus(forDownloadID downloadID: String) -> DownloadImportStatus? {
+        DownloadImportStatus.find(downloadID: downloadID, in: queueItemsBySource)
+    }
+
+    /// The library title a queue record is for, once the library has loaded.
+    func libraryTitle(for record: ArrInstanced<ArrQueueItem>) -> String? {
+        if let movieId = record.value.movieId {
+            return movieLibrary.items(for: record.instance.id).first { $0.id == movieId }?.title
+        }
+        if let seriesId = record.value.seriesId {
+            return seriesLibrary.items(for: record.instance.id).first { $0.id == seriesId }?.title
+        }
+        return nil
+    }
+}
+
+/// The Library section of a download's detail: which film or series it is for,
+/// and - when the import is stuck - what went wrong in plain words, with the way
+/// to fix it. Shared by `TorrentDetailView` and `SABnzbdJobDetailView` so the two
+/// cannot disagree about the same download.
+struct DownloadLibrarySection: View {
+    let status: DownloadImportStatus
+    let title: String?
+
+    private var mediaTitle: String { title ?? (status.isMovie ? "Movie" : "Series") }
+
+    var body: some View {
+        Section {
+            if let problem = status.problem {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label(problem.title, systemImage: problem.systemImage)
+                        .font(.headline)
+                        .foregroundStyle(.orange)
+                    Text("Downloaded, but \(status.serviceName) hasn’t added it to your library. \(problem.explanation)")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    if let said = status.messages.first {
+                        Text("\(status.serviceName): \(said)")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                            .textSelection(.enabled)
+                    }
+                }
+                .padding(.vertical, 2)
+                .accessibilityElement(children: .combine)
+            }
+            if let destination = status.destination {
+                NavigationLink {
+                    ArrMediaDetailPane(destination: destination)
+                } label: {
+                    Label(
+                        status.problem == nil ? "Open \(mediaTitle)" : "Fix in \(mediaTitle)",
+                        systemImage: status.isMovie ? "film" : "tv"
+                    )
+                }
+                .accessibilityIdentifier("download-open-in-library")
+            }
+        } header: {
+            HStack(spacing: 6) {
+                Image(systemName: "rectangle.stack")
+                Text("Library")
+            }
+        }
+    }
+}
+
+#if DEBUG
+#Preview("Library section – import stuck") {
+    let json = """
+    { "id": 1, "title": "Example", "size": 1000, "sizeleft": 0, "status": "completed", "downloadId": "nzo", "movieId": 7, "trackedDownloadStatus": "warning", "trackedDownloadState": "importPending", "statusMessages": [{ "title": "Example", "messages": ["Found matching movie via grab history, but release was matched to movie by ID. Manual Import required."] }] }
+    """
+    let item = try! JSONDecoder().decode(ArrQueueItem.self, from: Data(json.utf8))
+    let instance = ArrInstanceRef(id: UUID(), serviceType: .radarr, displayName: "Radarr", tier: .hd)
+    let status = DownloadImportStatus.find(downloadID: "nzo", in: [ArrInstanced(item, on: instance, elementID: "1")])!
+    return NavigationStack {
+        Form {
+            DownloadLibrarySection(status: status, title: "The Naked Gun 33⅓: The Final Insult")
+        }
+    }
+}
+#endif

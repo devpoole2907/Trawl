@@ -57,6 +57,8 @@ struct SABnzbdJobDetailView: View {
     @Environment(SABnzbdServiceManager.self) private var serviceManager
     @Environment(InAppNotificationCenter.self) private var notificationCenter
     @Environment(\.dismiss) private var dismiss
+    /// Optional: the job screen also opens where no Arr stack is injected.
+    @Environment(ArrServiceManager.self) private var arrServiceManager: ArrServiceManager?
 
     let jobID: String
     /// Last known name, so the "job is gone" state can still say which job.
@@ -67,6 +69,12 @@ struct SABnzbdJobDetailView: View {
     private var job: SABnzbdJob? {
         (serviceManager.activeJobs + serviceManager.historyJobs)
             .first { $0.id.caseInsensitiveCompare(jobID) == .orderedSame }
+    }
+
+    /// The film or series this job was grabbed for, and whether its import is
+    /// stuck - see `DownloadImportStatus`.
+    private var importStatus: DownloadImportStatus? {
+        arrServiceManager?.importStatus(forDownloadID: jobID)
     }
 
     private var queueSlot: SABnzbdQueueSlot? {
@@ -131,6 +139,13 @@ struct SABnzbdJobDetailView: View {
         Form {
             Section { header(for: job) }
                 .listRowBackground(Color.clear)
+
+            if let importStatus {
+                DownloadLibrarySection(
+                    status: importStatus,
+                    title: arrServiceManager?.libraryTitle(for: importStatus.record)
+                )
+            }
 
             Section {
                 SABnzbdDetailInfoRow(label: "Progress", value: "\(Int(job.progress * 100))%")
@@ -284,6 +299,9 @@ struct SABnzbdJobDetailView: View {
     private func headerBadges(for job: SABnzbdJob) -> [ArrDetailBadge] {
         let status = job.normalizedStatus
         var badges = [ArrDetailBadge(icon: status.systemImage, label: status.displayName, color: status.color)]
+        if importStatus?.problem != nil {
+            badges.append(ArrDetailBadge(icon: "exclamationmark.triangle.fill", label: "Not Imported", color: .orange))
+        }
         if job.isPostProcessing {
             badges.append(ArrDetailBadge(icon: "gearshape.2", label: "Post-Processing", color: .purple))
         }

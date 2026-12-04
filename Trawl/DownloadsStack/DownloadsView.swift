@@ -1441,7 +1441,7 @@ struct DownloadsView: View {
                     .environment(syncService)
                     .environment(torrentService)
             } label: {
-                TorrentRowView(torrent: torrent)
+                torrentRow(for: torrent)
             }
             .contextMenu {
                 if let record = libraryRecord(forDownloadID: torrent.hash) {
@@ -1686,7 +1686,20 @@ struct DownloadsView: View {
     }
 
     private func sabRow(for job: SABnzbdJob) -> some View {
-        ArrInfoRowView(
+        // A finished job Sonarr or Radarr can't import is not done: say so here
+        // rather than only in Issues, in the cause's plain words.
+        if let problem = arrServiceManager.importStatus(forDownloadID: job.id)?.problem {
+            return ArrInfoRowView(
+                icon: ("exclamationmark.triangle.fill", .orange),
+                title: job.name,
+                subtitleLeading: "Downloaded · Not imported",
+                subtitleLeadingColor: .orange,
+                subtitleTrailing: nil,
+                chips: sabChips(for: job),
+                message: (problem.title, Color.orange)
+            )
+        }
+        return ArrInfoRowView(
             icon: (job.normalizedStatus.systemImage, job.normalizedStatus.color),
             title: job.name,
             subtitleLeading: job.normalizedStatus.displayName,
@@ -1695,6 +1708,22 @@ struct DownloadsView: View {
             chips: sabChips(for: job),
             message: job.failureMessage.map { ($0, Color.red) }
         )
+    }
+
+    /// The torrent counterpart of `sabRow`'s import note.
+    @ViewBuilder
+    private func torrentRow(for torrent: Torrent) -> some View {
+        if let problem = arrServiceManager.importStatus(forDownloadID: torrent.hash)?.problem {
+            VStack(alignment: .leading, spacing: 2) {
+                TorrentRowView(torrent: torrent)
+                Label("Not imported · \(problem.title)", systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .padding(.bottom, 4)
+            }
+        } else {
+            TorrentRowView(torrent: torrent)
+        }
     }
 
     private func sabChips(for job: SABnzbdJob) -> [ArrReleaseInfoChip] {

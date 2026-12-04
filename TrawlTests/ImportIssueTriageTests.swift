@@ -216,3 +216,86 @@ struct ImportIssueTriageTests {
         return .arrQueue(item: item, source: .sonarr, linkedTorrent: nil, linkedSABJob: nil, instance: nil)
     }
 }
+
+/// The client's download joined to Sonarr's or Radarr's view of its import, so a
+/// Completed SABnzbd job or torrent can say the import is stuck rather than only
+/// Issues saying so.
+@MainActor
+struct DownloadImportStatusTests {
+    private static let radarr = ArrInstanceRef(id: UUID(), serviceType: .radarr, displayName: "Radarr", tier: .hd)
+    private static let sonarr = ArrInstanceRef(id: UUID(), serviceType: .sonarr, displayName: "Sonarr", tier: .hd)
+
+    @Test("A finished download Radarr can't import reports the plain cause and opens the film on its issues")
+    func stuckImportIsFoundByDownloadID() throws {
+        let message = "Found matching movie via grab history, but release was matched to movie by ID. Manual Import required."
+        let queue = [try Self.record(id: 1, downloadID: "SABnzbd_nzo_ABC", library: "\"movieId\": 7", stuck: true, message: message, on: Self.radarr)]
+
+        let status = try #require(DownloadImportStatus.find(downloadID: "sabnzbd_nzo_abc", in: queue))
+
+        #expect(status.problem == .cantMatch)
+        #expect(status.serviceName == "Radarr")
+        #expect(status.messages == [message])
+        // `scrollToImportIssues` is left out of equality, so match it directly.
+        guard case .movie(7, Self.radarr.id, let scrolls) = status.destination else {
+            Issue.record("Expected Radarr movie 7, got \(String(describing: status.destination))")
+            return
+        }
+        #expect(scrolls)
+    }
+
+    @Test("A download importing normally has no problem and opens its series plainly")
+    func healthyImportHasNoProblem() throws {
+        let queue = [try Self.record(id: 1, downloadID: "hash", library: "\"seriesId\": 3", stuck: false, on: Self.sonarr)]
+
+        let status = try #require(DownloadImportStatus.find(downloadID: "hash", in: queue))
+
+        #expect(status.problem == nil)
+        guard case .series(3, Self.sonarr.id, let scrolls) = status.destination else {
+            Issue.record("Expected Sonarr series 3, got \(String(describing: status.destination))")
+            return
+        }
+        #expect(!scrolls)
+    }
+
+    @Test("No section when nothing matches, or a healthy match names no title")
+    func nothingToShow() throws {
+        let queue = [
+            try Self.record(id: 1, downloadID: "other", library: "\"seriesId\": 3", stuck: true, on: Self.sonarr),
+            try Self.record(id: 2, downloadID: "bare", library: nil, stuck: false, on: Self.sonarr)
+        ]
+        #expect(DownloadImportStatus.find(downloadID: "hash", in: queue) == nil)
+        #expect(DownloadImportStatus.find(downloadID: "bare", in: queue) == nil)
+    }
+
+    @Test("A season pack with one stuck episode reports the stuck one")
+    func stuckEpisodeOfAPackWins() throws {
+        let queue = [
+            try Self.record(id: 1, downloadID: "pack", library: "\"seriesId\": 3", stuck: false, on: Self.sonarr),
+            try Self.record(id: 2, downloadID: "pack", library: "\"seriesId\": 3", stuck: true, message: "Episode was not found in the grabbed release", on: Self.sonarr)
+        ]
+
+        let status = try #require(DownloadImportStatus.find(downloadID: "pack", in: queue))
+
+        #expect(status.record.value.id == 2)
+        #expect(status.problem != nil)
+    }
+
+    private static func record(
+        id: Int,
+        downloadID: String,
+        library: String?,
+        stuck: Bool,
+        message: String = "Not imported",
+        on instance: ArrInstanceRef
+    ) throws -> ArrInstanced<ArrQueueItem> {
+        let libraryField = library.map { ", \($0)" } ?? ""
+        let tracked = stuck
+            ? "\"trackedDownloadStatus\": \"warning\", \"trackedDownloadState\": \"importPending\", \"statusMessages\": [{ \"title\": \"Example\", \"messages\": [\"\(message)\"] }]"
+            : "\"trackedDownloadStatus\": \"ok\", \"trackedDownloadState\": \"downloading\""
+        let json = """
+        { "id": \(id), "title": "Example", "size": 1000, "sizeleft": 0, "status": "completed", "downloadId": "\(downloadID)"\(libraryField), \(tracked) }
+        """
+        let item = try JSONDecoder().decode(ArrQueueItem.self, from: Data(json.utf8))
+        return ArrInstanced(item, on: instance, elementID: "\(id)")
+    }
+}

@@ -111,18 +111,12 @@ struct TorrentDetailView: View {
             }
             .listRowBackground(Color.clear)
 
-            if let link = libraryLink {
-                Section {
-                    NavigationLink {
-                        ArrMediaDetailPane(destination: link.destination)
-                            .environment(syncService)
-                    } label: {
-                        Label("Open \(link.title)", systemImage: link.systemImage)
-                    }
-                    .accessibilityIdentifier("torrent-open-in-library")
-                } header: {
-                    sectionHeader("Library", systemImage: "rectangle.stack")
-                }
+            if let importStatus {
+                DownloadLibrarySection(
+                    status: importStatus,
+                    title: arrServiceManager?.libraryTitle(for: importStatus.record)
+                )
+                .environment(syncService)
             }
 
             Section {
@@ -233,24 +227,10 @@ struct TorrentDetailView: View {
 
     // MARK: - Sections
 
-    /// The series or film this torrent was grabbed for, when a Sonarr or Radarr
-    /// queue row names it - matched on the download ID the Arr recorded.
-    private var libraryLink: (destination: ArrMediaDestination, title: String, systemImage: String)? {
-        guard let arrServiceManager,
-              let record = arrServiceManager.queueItemsBySource.first(where: {
-                  $0.value.downloadId?.caseInsensitiveCompare(torrentHash) == .orderedSame
-              }) else { return nil }
-        let item = record.value
-        let instanceID = record.instance.id
-        if let movieId = item.movieId {
-            let title = arrServiceManager.movieLibrary.items(for: instanceID).first { $0.id == movieId }?.title
-            return (.movie(id: movieId, instanceID: instanceID), title ?? "Movie", "film")
-        }
-        if let seriesId = item.seriesId {
-            let title = arrServiceManager.seriesLibrary.items(for: instanceID).first { $0.id == seriesId }?.title
-            return (.series(id: seriesId, instanceID: instanceID), title ?? "Series", "tv")
-        }
-        return nil
+    /// The series or film this torrent was grabbed for, and whether its import
+    /// is stuck - matched on the download ID the Arr recorded.
+    private var importStatus: DownloadImportStatus? {
+        arrServiceManager?.importStatus(forDownloadID: torrentHash)
     }
 
     @ViewBuilder
@@ -339,6 +319,9 @@ struct TorrentDetailView: View {
                 color: torrent.state.color
             )
         ]
+        if importStatus?.problem != nil {
+            badges.append(ArrDetailBadge(icon: "exclamationmark.triangle.fill", label: "Not Imported", color: .orange))
+        }
         if let category = torrent.category, !category.isEmpty {
             badges.append(ArrDetailBadge(icon: "folder", label: category, color: .secondary))
         }
