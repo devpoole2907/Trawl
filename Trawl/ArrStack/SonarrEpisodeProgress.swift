@@ -107,6 +107,30 @@ nonisolated enum SonarrEpisodeProgress {
         (lhs.seasonNumber, lhs.episodeNumber) < (rhs.seasonNumber, rhs.episodeNumber)
     }
 
+    // MARK: Up Next
+
+    /// Whether Series detail leads with the Up Next card.
+    ///
+    /// A running show always has something to say, even if only when the next
+    /// episode airs. A show that has ended does not when its last episode is on
+    /// disk, or when it isn't monitored: a big "Search for S09E23" on a finished
+    /// show nobody is following was the loudest thing on The Office's page, for
+    /// the episode least likely to be wanted. Its row and the season bar still
+    /// offer the search.
+    static func showsUpNext(
+        latest: SonarrEpisode?,
+        latestState: SonarrEpisodeState?,
+        next: SonarrEpisode?,
+        seriesStatus: String?
+    ) -> Bool {
+        guard latest != nil || next != nil else { return false }
+        guard next == nil, seriesStatus?.lowercased() == "ended" else { return true }
+        switch latestState {
+        case .onDisk, .unmonitored: return false
+        default: return true
+        }
+    }
+
     // MARK: "Search the latest episode"
 
     enum LatestEpisodeAction: Equatable, Sendable {

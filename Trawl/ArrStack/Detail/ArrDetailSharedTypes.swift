@@ -33,6 +33,34 @@ struct ArrDetailBadgeLabel: View {
     }
 }
 
+/// One cell of the stats card on Series and Movie detail: how much a title takes
+/// up on disk, per server when a pair holds it.
+struct ArrDiskSizeCell: Equatable {
+    let value: String
+    let label: String
+
+    /// Nothing when nothing is on disk, so the card hides rather than showing a
+    /// row of dashes. On a pair every server keeps its cell, with "-" for the one
+    /// that has nothing yet: "4K on Disk -" is the answer to "does 4K have it".
+    static func cells<Copy>(
+        refs: [ArrInstanceRef],
+        copies: [Copy],
+        size: (Copy) -> Int64?
+    ) -> [ArrDiskSizeCell] {
+        let sizes = copies.map { max(size($0) ?? 0, 0) }
+        guard sizes.contains(where: { $0 > 0 }) else { return [] }
+        guard copies.count > 1, refs.count == copies.count else {
+            return [ArrDiskSizeCell(value: ByteFormatter.format(bytes: sizes[0]), label: String(localized: "On Disk"))]
+        }
+        return zip(refs, sizes).map { ref, bytes in
+            ArrDiskSizeCell(
+                value: bytes > 0 ? ByteFormatter.format(bytes: bytes) : "-",
+                label: String(localized: "\(ref.shortLabel) on Disk")
+            )
+        }
+    }
+}
+
 struct ArrDetailPendingQueueAction: Identifiable {
     let itemID: Int
     /// Queue IDs are local to each Arr server. Keep the source server with every
@@ -129,8 +157,10 @@ extension RadarrMovie: BadgeRenderable {
         var badges: [ArrDetailBadge] = []
         let hasFile = self.hasFile == true
 
+        // A film that's out and not on disk gets the episode screen's "Missing"
+        // glyph; one still to come keeps the clock.
         badges.append(ArrDetailBadge(
-            icon: hasFile ? "checkmark.circle.fill" : "clock",
+            icon: hasFile ? "checkmark.circle.fill" : (status == "released" ? "exclamationmark.triangle.fill" : "clock"),
             label: displayStatus,
             color: hasFile ? .green : .orange
         ))

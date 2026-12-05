@@ -1528,10 +1528,7 @@ struct SonarrEpisodeSearchView: View {
             VStack(alignment: .center, spacing: 20) {
                 episodeSearchHero
 
-                VStack(spacing: 14) {
-                    episodeAutomaticSearchButton
-                    episodeInteractiveSearchButton
-                }
+                episodeSearchButtons
 
                 if let bEp = activeBazarrEpisode, !bEp.missingSubtitles.isEmpty {
                     VStack(spacing: 14) {
@@ -1551,7 +1548,8 @@ struct SonarrEpisodeSearchView: View {
                     }
                 }
 
-                if serviceManager.hasBazarrInstance, let seriesId {
+                // Nothing to subtitle until there's a file.
+                if serviceManager.hasBazarrInstance, currentEpisode.hasFile == true, let seriesId {
                     BazarrSubtitleStatusCard(media: .episode(
                         seriesId: seriesId,
                         sonarrEpisodeId: currentEpisode.id,
@@ -1576,10 +1574,6 @@ struct SonarrEpisodeSearchView: View {
                                     .foregroundStyle(.white.opacity(0.92))
                                     .fixedSize(horizontal: false, vertical: true)
                             }
-                        }
-
-                        HStack(spacing: 12) {
-                            statusBadges
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -1761,28 +1755,44 @@ struct SonarrEpisodeSearchView: View {
         )
     }
 
-    @ViewBuilder
-    private var statusBadges: some View {
-        episodeStatusBadge(currentEpisode.hasFile == true ? "Downloaded" : "Missing", tint: currentEpisode.hasFile == true ? .green : .orange, systemImage: currentEpisode.hasFile == true ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-        episodeStatusBadge(currentEpisode.monitored == true ? "Monitored" : "Unmonitored", tint: .blue, systemImage: currentEpisode.monitored == true ? "bookmark.fill" : "bookmark.slash")
+    /// Whether you have it, under the title the way a show's header says it. These
+    /// sat at the foot of the Episode card, below the overview, so the screen for
+    /// an episode you don't have opened on a poster and two buttons and never said
+    /// why you might want them.
+    private var statusBadges: [ArrDetailBadge] {
+        let hasFile = currentEpisode.hasFile == true
+        let isMonitored = currentEpisode.monitored == true
+        var badges = [
+            ArrDetailBadge(
+                icon: hasFile ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
+                label: hasFile ? "Downloaded" : "Missing",
+                color: hasFile ? .green : .orange
+            ),
+            ArrDetailBadge(
+                icon: isMonitored ? "bookmark.fill" : "bookmark.slash",
+                label: isMonitored ? "Monitored" : "Unmonitored",
+                color: .blue
+            )
+        ]
 
         if let q = queueItem {
             let isIssue = q.value.isImportIssueQueueItem
-            episodeStatusBadge(
-                isIssue ? "Import Issue" : (q.value.status?.capitalized ?? "Downloading"),
-                tint: isIssue ? .orange : .purple,
-                systemImage: isIssue ? "exclamationmark.triangle.fill" : (q.value.isDownloadingQueueItem ? "arrow.down.circle.fill" : "clock.arrow.circlepath")
-            )
+            badges.append(ArrDetailBadge(
+                icon: isIssue ? "exclamationmark.triangle.fill" : (q.value.isDownloadingQueueItem ? "arrow.down.circle.fill" : "clock.arrow.circlepath"),
+                label: isIssue ? "Import Issue" : (q.value.status?.capitalized ?? "Downloading"),
+                color: isIssue ? .orange : .purple
+            ))
         }
 
         if let bEp = activeBazarrEpisode {
             let allComplete = bEp.missingSubtitles.isEmpty
-            episodeStatusBadge(
-                allComplete ? "Complete" : "None",
-                tint: allComplete ? .teal : .secondary,
-                systemImage: "captions.bubble.fill"
-            )
+            badges.append(ArrDetailBadge(
+                icon: "captions.bubble.fill",
+                label: allComplete ? "Complete" : "None",
+                color: allComplete ? .teal : .secondary
+            ))
         }
+        return badges
     }
 
     private var episodeFilesAnimationValue: [Int] {
@@ -1886,55 +1896,45 @@ struct SonarrEpisodeSearchView: View {
                     }
                 }
             }
+
+            ArrDetailBadgeSection(badges: statusBadges)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("episode-status-badges")
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 16)
     }
 
-    private var episodeAutomaticSearchButton: some View {
-        Button {
-            guard !isDispatchingAutomaticSearch else { return }
-            isDispatchingAutomaticSearch = true
-            Task {
-                await viewModel.searchEpisode(currentEpisode)
-                isDispatchingAutomaticSearch = false
-
-                if let error = viewModel.error, !error.isEmpty {
-                    InAppNotificationCenter.shared.showError(title: "Search Failed", message: error)
-                } else {
-                    InAppNotificationCenter.shared.showSuccess(
-                        title: "Search Queued",
-                        message: "\(currentEpisode.title ?? currentEpisode.episodeIdentifier) was sent to Sonarr for automatic search."
-                    )
-                }
+    private var episodeSearchButtons: some View {
+        ArrSearchButtonBar(
+            searchTitle: "Search Episode",
+            isSearching: isDispatchingAutomaticSearch,
+            isPickReleaseDisabled: series == nil,
+            identifierPrefix: "episode",
+            onSearch: searchEpisode,
+            onPickRelease: {
+                interactiveSearchSessionID = UUID()
+                interactiveSearchEpisode = currentEpisode
             }
-        } label: {
-            ArrSearchActionRow(
-                title: "Automatic Search",
-                subtitle: "Ask Sonarr to search indexers for this single episode.",
-                systemImage: "magnifyingglass",
-                isLoading: isDispatchingAutomaticSearch
-            )
-        }
-        .buttonStyle(.plain)
-        .frame(maxWidth: .infinity)
+        )
     }
 
-    private var episodeInteractiveSearchButton: some View {
-        Button {
-            interactiveSearchSessionID = UUID()
-            interactiveSearchEpisode = currentEpisode
-        } label: {
-            ArrSearchActionRow(
-                title: "Interactive Search",
-                subtitle: "Open the manual release picker for this episode.",
-                systemImage: "person.fill",
-                trailingSystemImage: "arrow.up.forward.square"
-            )
+    private func searchEpisode() {
+        guard !isDispatchingAutomaticSearch else { return }
+        isDispatchingAutomaticSearch = true
+        Task {
+            await viewModel.searchEpisode(currentEpisode)
+            isDispatchingAutomaticSearch = false
+
+            if let error = viewModel.error, !error.isEmpty {
+                InAppNotificationCenter.shared.showError(title: "Search Failed", message: error)
+            } else {
+                InAppNotificationCenter.shared.showSuccess(
+                    title: "Search Queued",
+                    message: "\(currentEpisode.title ?? currentEpisode.episodeIdentifier) was sent to Sonarr for automatic search."
+                )
+            }
         }
-        .buttonStyle(.plain)
-        .frame(maxWidth: .infinity)
-        .disabled(series == nil)
     }
 
     private func episodeSearchInfoCard<Content: View>(title: String, icon: String, @ViewBuilder content: () -> Content) -> some View {
@@ -1948,22 +1948,6 @@ struct SonarrEpisodeSearchView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16))
-    }
-
-    private func episodeStatusBadge(_ text: String, tint: Color, systemImage: String? = nil) -> some View {
-        HStack(spacing: 4) {
-            if let systemImage {
-                Image(systemName: systemImage)
-                    .font(.caption2.weight(.bold))
-            }
-            Text(text)
-                .font(.caption.weight(.semibold))
-        }
-        .foregroundStyle(tint)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(tint.opacity(0.14))
-        .clipShape(Capsule())
     }
 
     private func formattedDate(_ string: String?) -> String {

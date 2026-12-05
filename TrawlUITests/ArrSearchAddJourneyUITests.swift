@@ -54,8 +54,8 @@
 //    there is no add affordance at all once the app believes the item already
 //    exists, so a duplicate add is structurally unreachable from this screen rather
 //    than merely discouraged.
-//  - `if isInLibrary { statsCard(series) }` (line 471) renders a "Seasons" stat label
-//    (`Trawl/ArrStack/SonarrSeriesDetailView.swift:547`) that only exists in
+//  - `if isInLibrary { seriesSearchCard(series) }` renders the "Search Series" bar
+//    (identifier `series-search`) that only exists in
 //    library-mode rendering - this suite uses its appearance as the positive,
 //    on-screen signal that the app has recognized (and is displaying) the item as
 //    already in the library, alongside the negative signal that "Add to Sonarr"
@@ -195,10 +195,10 @@ final class ArrSearchAddJourneyUITests: XCTestCase {
         // SonarrViewModel.addSeries's loadSeries() call - actually returns the newly
         // added series. "Add to Sonarr" must also be gone, since it only renders
         // `if !isInLibrary`.
-        let seasonsStat = app.staticTexts["Seasons"]
+        let librarySearch = app.buttons["series-search"]
         XCTAssertTrue(
-            seasonsStat.waitForExistence(in: app, timeout: 15),
-            "Silent-non-update regression: after a successful add, the detail screen should re-render as library content (statsCard's 'Seasons' label, `if isInLibrary`) - its absence would mean the post-add refetch never landed or never flipped isInLibrary, i.e. a change the user can't distinguish from a failed add."
+            librarySearch.waitForExistence(in: app, timeout: 15),
+            "Silent-non-update regression: after a successful add, the detail screen should re-render as library content (the Search Series bar, `if isInLibrary`) - its absence would mean the post-add refetch never landed or never flipped isInLibrary, i.e. a change the user can't distinguish from a failed add."
         )
         XCTAssertFalse(
             firstElement(labelContains: "Add to Sonarr", in: app).exists,
@@ -281,13 +281,13 @@ final class ArrSearchAddJourneyUITests: XCTestCase {
         try searchForNewSeries(titled: "Existing Fixture Show", in: app)
 
         // Positive signal: the app recognizes and renders this as an in-library
-        // item (statsCard's "Seasons" label only renders `if isInLibrary`) -
+        // item (the Search Series bar only renders `if isInLibrary`) -
         // this is how the app "tells the user it already exists", by presenting
         // the same library-management screen a user would get from the Series tab
         // rather than an add flow.
-        let seasonsStat = app.staticTexts["Seasons"]
+        let librarySearch = app.buttons["series-search"]
         XCTAssertTrue(
-            seasonsStat.waitForExistence(in: app, timeout: 15),
+            librarySearch.waitForExistence(in: app, timeout: 15),
             "A lookup result whose tvdbId matches an already-seeded library series should render as library content (isInLibrary == true) - regression: the duplicate match broke, and the app is treating an existing series as new."
         )
 

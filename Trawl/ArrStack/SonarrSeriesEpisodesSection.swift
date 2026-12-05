@@ -48,8 +48,10 @@ struct SonarrSeriesEpisodesSection<SeasonDestination: View>: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
+                // "On disk", not "aired": "1 of 195 aired" read as one episode
+                // having aired, when it was one of 195 aired episodes on disk.
                 if let totals {
-                    Text("\(totals.onDisk) of \(totals.aired) aired")
+                    Text("\(totals.onDisk) of \(totals.aired) on disk")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
@@ -218,50 +220,26 @@ struct SonarrSeriesEpisodesSection<SeasonDestination: View>: View {
 
             Divider()
 
-            HStack(spacing: 8) {
-                Button {
-                    onSearchSeason(season, list.count)
-                } label: {
-                    HStack(spacing: 6) {
-                        if isSearchingSeason {
-                            ProgressView().controlSize(.small)
-                        } else {
-                            Image(systemName: "magnifyingglass")
-                        }
-                        Text("Search Season")
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 4)
-                }
-                .buttonStyle(.glass)
-                .disabled(isSearchingSeason)
-                .accessibilityIdentifier("series-season-search")
-
-                Button {
-                    onPickSeasonRelease(season)
-                } label: {
-                    Label("Pick Release", systemImage: "person.fill")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 4)
-                }
-                .buttonStyle(.glass)
-                .accessibilityIdentifier("series-season-pick-release")
-            }
+            ArrSearchButtonBar(
+                searchTitle: "Search Season",
+                isSearching: isSearchingSeason,
+                identifierPrefix: "series-season",
+                onSearch: { onSearchSeason(season, list.count) },
+                onPickRelease: { onPickSeasonRelease(season) }
+            )
             .padding(10)
         }
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16))
         .animation(.spring(response: 0.3, dampingFraction: 0.9), value: season)
     }
 
+    /// "4 of 5 on disk · 1 to come". The missing count is left out: it is the gap
+    /// between the first two numbers, and saying it again made every season line
+    /// of a show you don't have read "0 of 23 aired · 23 missing".
     static func summary(_ counts: SonarrEpisodeProgress.SeasonCounts) -> String {
         var parts: [String] = []
         if counts.aired > 0 {
-            parts.append(String(localized: "\(counts.onDisk) of \(counts.aired) aired"))
-        }
-        if counts.missing > 0 {
-            parts.append(String(localized: "\(counts.missing) missing"))
+            parts.append(String(localized: "\(counts.onDisk) of \(counts.aired) on disk"))
         }
         if counts.upcoming > 0 {
             parts.append(String(localized: "\(counts.upcoming) to come"))

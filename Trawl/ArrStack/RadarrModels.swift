@@ -299,9 +299,36 @@ nonisolated struct RadarrMovie: Codable, Identifiable, Hashable, Sendable {
         return -max(positive, 1)
     }
 
-    /// Human-readable status
+    /// Whether you have it, as Radarr's own list says it: a film that is out and
+    /// not on disk is "Missing". It used to say "Released", which is true of the
+    /// film and said nothing about your copy.
     var displayStatus: String {
         if hasFile == true { return "Downloaded" }
+        if status == "released" { return "Missing" }
+        return releaseStatusLabel
+    }
+
+    /// Whether a cinema, digital or physical date is still to come, or passed in
+    /// the last `recentDays`. While one is, Release Dates is the first thing on the
+    /// film's page after the actions - it is when you can get it. Once they are all
+    /// history (The Matrix's are from 1999) it is reference, and moves down by
+    /// Details.
+    func hasTimelyReleaseDate(now: Date, recentDays: Int = 30) -> Bool {
+        let cutoff = now.addingTimeInterval(-Double(recentDays) * 86_400)
+        return [inCinemas, digitalRelease, physicalRelease].contains { raw in
+            guard let raw, let day = Self.releaseDay(raw) else { return false }
+            return day >= cutoff
+        }
+    }
+
+    /// Radarr sends "1999-03-30T00:00:00Z"; only the calendar day means anything.
+    private static func releaseDay(_ raw: String) -> Date? {
+        try? Date(String(raw.prefix(10)), strategy: Date.ISO8601FormatStyle().year().month().day())
+    }
+
+    /// Where the film is in its release, whether or not you have it. For lists
+    /// that are already all missing films, where "Missing" on every row is noise.
+    var releaseStatusLabel: String {
         switch status {
         case "tba": return "TBA"
         case "announced": return "Announced"

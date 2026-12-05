@@ -820,8 +820,12 @@ struct RadarrMovieDetailView: View {
             .id("importIssues")
         }
 
-        // When it can be had: the movie's answer to Series detail's Episodes.
-        releaseDatesCard(movie)
+        // When it can be had: the movie's answer to Series detail's Episodes - while
+        // a date is coming up or has just passed. Otherwise it is reference, below.
+        let releaseDatesLead = movie.hasTimelyReleaseDate(now: .now)
+        if releaseDatesLead {
+            releaseDatesCard(movie)
+        }
 
         // MARK: About the movie
 
@@ -858,7 +862,8 @@ struct RadarrMovieDetailView: View {
             SeerrMediaRequestCard(media: .movie(tmdbId: tmdbId, title: movie.title))
         }
 
-        if isInLibrary {
+        // Nothing to subtitle until there's a file.
+        if isInLibrary, hasMovieFile {
             BazarrSubtitleStatusCard(media: .movie(
                 radarrId: movie.id,
                 title: movie.title,
@@ -871,6 +876,9 @@ struct RadarrMovieDetailView: View {
 
         statsCard(movie)
         infoCard(movie)
+        if !releaseDatesLead {
+            releaseDatesCard(movie)
+        }
 
         // Library-only: file card
         if isInLibrary {
@@ -891,59 +899,34 @@ struct RadarrMovieDetailView: View {
 
     // MARK: - Stats card
 
-    /// Runtime is metadata and identical on both servers; disk usage is not. On a
-    /// pair each server gets its own "On Disk" cell, because "68 GB" for a film
-    /// that is 68 GB in 4K and 14 GB in HD describes neither server.
-    ///
-    /// Status is an availability pill rather than a stat cell - it is the one
-    /// thing here that answers "do I have this, and in what", so it reads as a
-    /// state and not as another number.
+    /// Size on disk, per server on a pair: "68 GB" for a film that is 68 GB in 4K
+    /// and 14 GB in HD describes neither server. Runtime and status used to sit
+    /// here too, and both are in the header already. Hidden when nothing is on
+    /// disk.
+    @ViewBuilder
     private func statsCard(_ movie: RadarrMovie) -> some View {
-        let perInstance = perInstanceSizes
-        return HStack(spacing: 0) {
-            if let runtime = movie.runtime, runtime > 0 {
-                statCell(value: "\(runtime)m", label: "Runtime")
-                cardDivider
-            }
-            if perInstance.count > 1 {
-                ForEach(perInstance, id: \.ref.id) { entryPair in
-                    statCell(
-                        value: entryPair.size > 0 ? ByteFormatter.format(bytes: entryPair.size) : "-",
-                        label: "\(entryPair.ref.shortLabel) on Disk"
-                    )
-                    cardDivider
+        let sizes = ArrDiskSizeCell.cells(
+            refs: instanceRefs,
+            copies: entry?.copies ?? [movie],
+            size: { $0.sizeOnDisk }
+        )
+        if !sizes.isEmpty {
+            HStack(spacing: 0) {
+                ForEach(Array(sizes.enumerated()), id: \.offset) { index, cell in
+                    if index > 0 { cardDivider }
+                    statCell(value: cell.value, label: cell.label)
                 }
-            } else if let size = movie.sizeOnDisk, size > 0 {
-                statCell(value: ByteFormatter.format(bytes: size), label: "On Disk")
-                cardDivider
             }
-            VStack(spacing: 4) {
-                ArrAvailabilityPill(
-                    availableTiers: availableTiers,
-                    showsTiers: !instanceRefs.isEmpty,
-                    unavailableStatus: movie.displayStatus
-                )
-                Text("Status")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-            // Natural width, so the numeric cells share the remainder instead of
-            // every cell taking an equal share and squeezing the longest label.
-            .fixedSize(horizontal: true, vertical: false)
-            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
+            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16))
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 12)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16))
     }
 
-    private var availableTiers: [ArrQualityTier] {
-        entry?.availableTiers(from: instanceRefs) { $0.hasFile == true } ?? []
-    }
-
-    private var perInstanceSizes: [(ref: ArrInstanceRef, size: Int64)] {
-        guard let entry, instanceRefs.count == entry.copies.count else { return [] }
-        return zip(instanceRefs, entry.copies).map { (ref: $0, size: $1.sizeOnDisk ?? 0) }
+    /// Whether any server holding the film has a file for it.
+    private var hasMovieFile: Bool {
+        let copies = entry?.copies ?? movie.map { [$0] } ?? []
+        return copies.contains { $0.hasFile == true || $0.movieFile != nil }
     }
 
     /// A search runs on one server and grabs into that server's library, so when
@@ -969,51 +952,30 @@ struct RadarrMovieDetailView: View {
         }
     }
 
-    @ViewBuilder
     private func searchActionsCard(_ movie: RadarrMovie) -> some View {
         let target = actionCopy ?? movie
-        VStack(spacing: 12) {
-            VStack(spacing: 10) {
-                Button {
-                    // HD and 4K want different releases into different root folders,
-                    // so with a pair the server is chosen here rather than inherited
-                    // from a mode set elsewhere on the page.
-                    if serverChoices.isEmpty {
-                        performAutomaticSearch(target)
-                    } else {
-                        pendingServerAction = .automaticSearch
-                    }
-                } label: {
-                    ArrSearchActionRow(
-                        title: "Automatic Search",
-                        subtitle: "Let Radarr pick the best release",
-                        systemImage: "magnifyingglass",
-                        isLoading: isDispatchingAutomaticSearch,
-                        accentColor: .orange
-                    )
+        // HD and 4K want different releases into different root folders, so with a
+        // pair the server is chosen on tap rather than inherited from a mode set
+        // elsewhere on the page.
+        return ArrSearchButtonBar(
+            searchTitle: "Search Movie",
+            isSearching: isDispatchingAutomaticSearch,
+            identifierPrefix: "movie",
+            onSearch: {
+                if serverChoices.isEmpty {
+                    performAutomaticSearch(target)
+                } else {
+                    pendingServerAction = .automaticSearch
                 }
-                .buttonStyle(.plain)
-                .frame(maxWidth: .infinity)
-
-                Button {
-                    if serverChoices.isEmpty {
-                        interactiveSearchMovie = target
-                    } else {
-                        pendingServerAction = .interactiveSearch
-                    }
-                } label: {
-                    ArrSearchActionRow(
-                        title: "Interactive Search",
-                        subtitle: "Pick a release",
-                        systemImage: "person.fill",
-                        trailingSystemImage: "arrow.up.forward.square",
-                        accentColor: .orange
-                    )
+            },
+            onPickRelease: {
+                if serverChoices.isEmpty {
+                    interactiveSearchMovie = target
+                } else {
+                    pendingServerAction = .interactiveSearch
                 }
-                .buttonStyle(.plain)
-                .frame(maxWidth: .infinity)
             }
-        }
+        )
     }
 
     /// Offers the server that does not have this title yet.
@@ -1282,17 +1244,26 @@ struct RadarrMovieDetailView: View {
         }
     }
 
+    /// One line: "Collection" and its name. It was a header over two rows, one of
+    /// them TMDb's collection number, which nobody reads.
     @ViewBuilder
     private func collectionCard(_ movie: RadarrMovie) -> some View {
-        if let collection = movie.collection {
-            let rows: [(String, String, String)] = [
-                ("square.stack.3d.up", "Collection", collection.name ?? ""),
-                ("number.circle", "TMDb", collection.tmdbId.map { String($0) } ?? "")
-            ].filter { !$0.2.isEmpty }
-
-            if !rows.isEmpty {
-                rowsCard(header: "Collection", icon: "square.stack.3d.up.fill", rows: rows)
+        if let name = movie.collection?.name, !name.isEmpty {
+            HStack(spacing: 10) {
+                sectionLabel("Collection", icon: "square.stack.3d.up.fill")
+                    .layoutPriority(1)
+                Spacer(minLength: 8)
+                Text(name)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
             }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16))
+            .accessibilityElement(children: .combine)
         }
     }
 

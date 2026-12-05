@@ -833,7 +833,12 @@ private struct WantedMovieRow: View {
                     if let year = movie.year {
                         wantedStatusChip(String(year), color: .secondary)
                     }
-                    wantedStatusChip(movie.displayStatus, color: ServiceIdentity.radarr.brandColor)
+                    // Every row of the Missing list is missing; its release stage is
+                    // the part worth reading.
+                    wantedStatusChip(
+                        movie.hasFile == true ? movie.displayStatus : movie.releaseStatusLabel,
+                        color: ServiceIdentity.radarr.brandColor
+                    )
                 }
             }
 

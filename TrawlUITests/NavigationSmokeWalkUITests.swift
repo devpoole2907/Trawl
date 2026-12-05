@@ -422,9 +422,7 @@ final class NavigationSmokeWalkUITests: XCTestCase {
         episodeAttachment.name = "Calendar - Direct Episode Actions"
         episodeAttachment.lifetime = .keepAlways
         add(episodeAttachment)
-        let automaticSearch = app.buttons.matching(
-            NSPredicate(format: "label CONTAINS[c] %@", "Automatic Search")
-        ).firstMatch
+        let automaticSearch = app.buttons["episode-search"]
         XCTAssertTrue(automaticSearch.waitForExistence(in: app, timeout: 10))
         automaticSearch.tap()
         let searchQueued = app.staticTexts.matching(
@@ -432,7 +430,7 @@ final class NavigationSmokeWalkUITests: XCTestCase {
         ).firstMatch
         XCTAssertTrue(
             searchQueued.waitForExistence(timeout: 15),
-            "The direct Calendar → episode route should leave Automatic Search immediately available."
+            "The direct Calendar → episode route should leave Search Episode immediately available."
         )
         let command = try XCTUnwrap(
             sonarrServer?.requests.last { $0.method == "POST" && $0.path == "/api/v3/command" }

@@ -235,7 +235,7 @@ struct SonarrEpisodeStateBadge: View {
             .accessibilityIdentifier("episode-state-\(identifier)")
     }
 
-    private var title: String {
+    var title: String {
         switch state {
         case .onDisk:
             if let qualityName, !qualityName.isEmpty { return String(localized: "On Disk · \(qualityName)") }
@@ -244,7 +244,10 @@ struct SonarrEpisodeStateBadge: View {
             return progress > 0 ? String(localized: "Downloading · \(Int((progress * 100).rounded()))%") : String(localized: "Queued")
         case .importIssue: return String(localized: "Import Issue")
         case .missing: return String(localized: "Missing")
-        case .unmonitored: return String(localized: "Missing · Not Monitored")
+        // Not on disk is implied: an unmonitored episode you have reads "On Disk".
+        // The Library filter and the episode screen use the same word, and the old
+        // "Missing · Not Monitored" wrapped onto two lines beside a long title.
+        case .unmonitored: return String(localized: "Unmonitored")
         case .notAired: return String(localized: "Not Aired")
         }
     }

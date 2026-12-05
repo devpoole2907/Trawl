@@ -109,7 +109,7 @@ final class RadarrSearchAddJourneyUITests: XCTestCase {
         waitForDisappearance(of: sheet, timeout: 20)
         XCTAssertFalse(sheet.exists, "A successful Radarr add should dismiss its sheet.")
 
-        let automatic = firstButton(labelContains: "Automatic", in: app)
+        let automatic = app.buttons["movie-search"]
         XCTAssertTrue(
             automatic.waitForExistence(in: app, timeout: 15),
             "After Radarr's uncached library refetch, the detail screen should switch to library-only search actions."

@@ -88,10 +88,10 @@ final class ArrReleaseAcquisitionJourneyUITests: XCTestCase {
             diagnostics: { "Requests: \(server.requests)" }
         )
 
-        let automatic = firstButton(labelContains: "Automatic", in: app)
+        let automatic = app.buttons["series-search"]
         XCTAssertTrue(
             automatic.waitForExistence(in: app, timeout: 15),
-            "An in-library Sonarr series should expose its real Automatic search action."
+            "An in-library Sonarr series should expose its real Search Series action."
         )
         XCTAssertTrue(tapWhenHittable(automatic, in: app, timeout: 10))
         XCTAssertTrue(
@@ -101,20 +101,20 @@ final class ArrReleaseAcquisitionJourneyUITests: XCTestCase {
 
         let command = try XCTUnwrap(
             server.requests.last { $0.method == "POST" && $0.path == "/api/v3/command" },
-            "Automatic Search must reach Sonarr's command endpoint."
+            "Search Series must reach Sonarr's command endpoint."
         )
         let commandBody = try jsonObject(command.body)
         XCTAssertEqual(commandBody["name"] as? String, "SeriesSearch")
         XCTAssertEqual(commandBody["seriesId"] as? Int, seriesID)
 
-        let interactive = firstButton(labelContains: "Interactive", in: app)
+        let interactive = app.buttons["series-pick-release"]
         XCTAssertTrue(interactive.waitForExistence(in: app, timeout: 15))
         XCTAssertTrue(tapWhenHittable(interactive, in: app, timeout: 10))
 
         let releaseRow = app.staticTexts[releaseTitle]
         XCTAssertTrue(
             releaseRow.waitForExistence(in: app, timeout: 20),
-            "Interactive Search should render the release returned through the real Sonarr client. Requests: \(server.requests)"
+            "Pick Release should render the release returned through the real Sonarr client. Requests: \(server.requests)"
         )
         let qualityBar = app.scrollViews["Quality"]
         XCTAssertTrue(qualityBar.waitForExistence(timeout: 5), "The Quality filter should remain available above interactive results.")
@@ -202,7 +202,7 @@ final class ArrReleaseAcquisitionJourneyUITests: XCTestCase {
             "The 4K title must open as itself, not the HD item sharing id \(sharedID)."
         )
 
-        let interactive = firstButton(labelContains: "Interactive", in: app)
+        let interactive = app.buttons["series-pick-release"]
         XCTAssertTrue(tapWhenHittable(interactive, in: app, timeout: 10))
         let releaseRow = app.staticTexts[uhdReleaseTitle]
         XCTAssertTrue(
@@ -262,10 +262,10 @@ final class ArrReleaseAcquisitionJourneyUITests: XCTestCase {
             diagnostics: { "Requests: \(server.requests)" }
         )
 
-        let automatic = firstButton(labelContains: "Automatic", in: app)
+        let automatic = app.buttons["movie-search"]
         XCTAssertTrue(
             automatic.waitForExistence(in: app, timeout: 15),
-            "An in-library Radarr movie should expose its real Automatic search action."
+            "An in-library Radarr movie should expose its real Search Movie action."
         )
         XCTAssertTrue(tapWhenHittable(automatic, in: app, timeout: 10))
         XCTAssertTrue(
@@ -275,20 +275,20 @@ final class ArrReleaseAcquisitionJourneyUITests: XCTestCase {
 
         let command = try XCTUnwrap(
             server.requests.last { $0.method == "POST" && $0.path == "/api/v3/command" },
-            "Automatic Search must reach Radarr's command endpoint."
+            "Search Movie must reach Radarr's command endpoint."
         )
         let commandBody = try jsonObject(command.body)
         XCTAssertEqual(commandBody["name"] as? String, "MoviesSearch")
         XCTAssertEqual(commandBody["movieIds"] as? [Int], [RadarrFixtureServer.movieId])
 
-        let interactive = firstButton(labelContains: "Interactive", in: app)
+        let interactive = app.buttons["movie-pick-release"]
         XCTAssertTrue(interactive.waitForExistence(in: app, timeout: 15))
         XCTAssertTrue(tapWhenHittable(interactive, in: app, timeout: 10))
 
         let releaseRow = app.staticTexts[releaseTitle]
         XCTAssertTrue(
             releaseRow.waitForExistence(in: app, timeout: 20),
-            "Interactive Search should render the release returned through the real Radarr client. Requests: \(server.requests)"
+            "Pick Release should render the release returned through the real Radarr client. Requests: \(server.requests)"
         )
         let releaseLookup = try XCTUnwrap(
             server.requests.last { $0.method == "GET" && $0.path == "/api/v3/release" }
@@ -341,7 +341,7 @@ final class ArrReleaseAcquisitionJourneyUITests: XCTestCase {
             diagnostics: { "HD: \(hd.requests); 4K: \(uhd.requests)" }
         )
 
-        let interactive = firstButton(labelContains: "Interactive", in: app)
+        let interactive = app.buttons["movie-pick-release"]
         XCTAssertTrue(tapWhenHittable(interactive, in: app, timeout: 10))
         let choose4K = app.buttons["Radarr 4K"]
         XCTAssertTrue(

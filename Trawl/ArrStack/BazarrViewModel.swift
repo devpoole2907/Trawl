@@ -80,7 +80,14 @@ enum SubtitleCoverage: Equatable, Sendable {
         case .unknown: return ""
         case .noneFound: return "No Subs"
         case .presentUntracked: return "Subs Present"
-        case .tracked(let missing): return missing == 0 ? "Subs Complete" : "\(missing) Missing"
+        // "1 Missing" sat next to "Monitored" in a show's header and read as a
+        // missing episode. It counts subtitles.
+        case .tracked(let missing):
+            switch missing {
+            case 0: return "Subs Complete"
+            case 1: return "1 Sub Missing"
+            default: return "\(missing) Subs Missing"
+            }
         }
     }
 

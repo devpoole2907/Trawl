@@ -744,7 +744,7 @@ final class IPadSurfaceCaptureUITests: XCTestCase {
                 XCTAssertFalse(server.hasReceivedRequest(method: "POST", path: "/api/v3/command"), "Selecting a missing row must not start an automatic search.")
                 if destination == .calendar {
                     XCTAssertTrue(
-                        app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Automatic Search")).firstMatch.exists,
+                        app.buttons["episode-search"].exists,
                         "A selected calendar episode should expose its search actions directly in the detail pane."
                     )
                 }

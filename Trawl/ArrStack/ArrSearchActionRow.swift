@@ -1,12 +1,66 @@
 import SwiftUI
 
-/// The full-width glass row behind every Automatic / Interactive search button on
-/// the Sonarr and Radarr detail screens.
+/// The two searches a show, a film, a season or an episode offers - let the server
+/// pick, or pick a release yourself - as one row of two buttons.
+///
+/// The same two actions used to come in three layouts: tall rows with subtitles
+/// on a show or a film, this bar on a season, and a stack in Up Next. The tall
+/// rows were the longest and said the least, so every detail screen now uses the
+/// season's bar. Short labels are what let the two sit side by side: "Automatic
+/// Search" and "Interactive Search" hyphenated mid-word at half an iPhone's width.
+struct ArrSearchButtonBar: View {
+    /// "Search Series", "Search Movie", "Search Season", "Search Episode".
+    let searchTitle: LocalizedStringKey
+    var isSearching = false
+    var isPickReleaseDisabled = false
+    /// The buttons are `<prefix>-search` and `<prefix>-pick-release`.
+    let identifierPrefix: String
+    let onSearch: () -> Void
+    let onPickRelease: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button(action: onSearch) {
+                HStack(spacing: 6) {
+                    if isSearching {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: "magnifyingglass")
+                    }
+                    Text(searchTitle)
+                }
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 4)
+            }
+            .buttonStyle(.glass)
+            .disabled(isSearching)
+            .accessibilityIdentifier("\(identifierPrefix)-search")
+
+            Button(action: onPickRelease) {
+                Label("Pick Release", systemImage: "person.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
+            }
+            .buttonStyle(.glass)
+            .disabled(isPickReleaseDisabled)
+            .accessibilityIdentifier("\(identifierPrefix)-pick-release")
+        }
+    }
+}
+
+/// A full-width glass search row with a subtitle: Season Details, the Radarr movie
+/// search screen, and the Bazarr subtitle searches. The show, film and episode
+/// pages use `ArrSearchButtonBar` instead.
 ///
 /// These rows are stacked vertically, one per action, rather than placed side by
 /// side: two of them in a single row on an iPhone left each one about 150pt wide,
-/// which hyphenated "Automatic" and "Interactive" mid-word and cut the subtitle
-/// off. Episode detail always stacked them, and every other screen now does too.
+/// which hyphenated their long titles mid-word and cut the subtitle off.
 struct ArrSearchActionRow: View {
     let title: LocalizedStringKey
     let subtitle: LocalizedStringKey

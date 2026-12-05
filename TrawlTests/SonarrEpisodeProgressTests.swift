@@ -88,12 +88,50 @@ struct SonarrEpisodeProgressTests {
         #expect(SonarrEpisodeProgress.seasonCounts([tba], now: Self.now).upcoming == 1)
     }
 
-    @Test("Section summaries say what is missing and what is to come")
+    @Test("Section summaries say how much is on disk and what is to come, without restating the gap")
     @MainActor
     func summaryText() {
         let counts = SonarrEpisodeProgress.SeasonCounts(onDisk: 4, aired: 5, upcoming: 1)
-        #expect(SonarrSeriesEpisodesSection<EmptyView>.summary(counts) == "4 of 5 aired · 1 missing · 1 to come")
+        #expect(SonarrSeriesEpisodesSection<EmptyView>.summary(counts) == "4 of 5 on disk · 1 to come")
+        // A season you have none of: "0 of 23 aired · 23 missing" said one number twice.
+        #expect(SonarrSeriesEpisodesSection<EmptyView>.summary(.init(onDisk: 0, aired: 23, upcoming: 0)) == "0 of 23 on disk")
         #expect(SonarrSeriesEpisodesSection<EmptyView>.summary(.init(onDisk: 0, aired: 0, upcoming: 0)) == "No episodes yet")
+    }
+
+    @Test("An unmonitored episode's pill says Unmonitored, not Missing · Not Monitored")
+    @MainActor
+    func unmonitoredBadgeWording() {
+        let unmonitored = Self.episode(id: 7, season: 27, number: 5, airDateUtc: "2026-11-19T02:00:00Z", monitored: false)
+        let state = SonarrEpisodeProgress.state(of: unmonitored, queue: [], now: Self.now)
+        #expect(state == .unmonitored)
+        #expect(SonarrEpisodeStateBadge(state: state).title == "Unmonitored")
+        #expect(SonarrEpisodeStateBadge(state: .missing).title == "Missing")
+    }
+
+    // MARK: Up Next
+
+    @Test("Up Next steps aside on an ended show whose last episode is on disk or not monitored")
+    func upNextOnEndedShows() {
+        let finale = Self.episode(id: 1, season: 9, number: 23, airDateUtc: "2013-05-16T01:00:00Z", monitored: false)
+        // The Office: ended, finale aired, not monitored, nothing to come.
+        #expect(!SonarrEpisodeProgress.showsUpNext(latest: finale, latestState: .unmonitored, next: nil, seriesStatus: "ended"))
+        #expect(!SonarrEpisodeProgress.showsUpNext(latest: finale, latestState: .onDisk, next: nil, seriesStatus: "ended"))
+        // Monitored and missing is still worth chasing, finished show or not.
+        #expect(SonarrEpisodeProgress.showsUpNext(latest: finale, latestState: .missing, next: nil, seriesStatus: "ended"))
+        #expect(SonarrEpisodeProgress.showsUpNext(latest: finale, latestState: .downloading(progress: 0.5), next: nil, seriesStatus: "ended"))
+    }
+
+    @Test("Up Next stays on a running show, even when its latest episode isn't monitored")
+    func upNextOnRunningShows() {
+        let latest = Self.runningSeason[4]
+        let next = Self.runningSeason[5]
+        // Severance with Sonarr set to future episodes: the latest is unmonitored.
+        #expect(SonarrEpisodeProgress.showsUpNext(latest: latest, latestState: .unmonitored, next: nil, seriesStatus: "continuing"))
+        #expect(SonarrEpisodeProgress.showsUpNext(latest: latest, latestState: .onDisk, next: next, seriesStatus: "continuing"))
+        // An ended show with an episode still dated to come keeps it too.
+        #expect(SonarrEpisodeProgress.showsUpNext(latest: latest, latestState: .unmonitored, next: next, seriesStatus: "ended"))
+        // Nothing loaded: nothing to say.
+        #expect(!SonarrEpisodeProgress.showsUpNext(latest: nil, latestState: nil, next: nil, seriesStatus: "continuing"))
     }
 
     // MARK: States

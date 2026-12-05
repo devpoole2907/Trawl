@@ -887,7 +887,9 @@ struct SonarrSeriesDetailView: View {
             SeerrMediaRequestCard(media: .series(tvdbId: tvdbId, title: series.title))
         }
 
-        if isInLibrary {
+        // Nothing to subtitle until there's a file: on a show you have none of, the
+        // row only ever said so.
+        if isInLibrary, hasEpisodeFiles {
             BazarrSubtitleStatusCard(media: .series(
                 seriesId: series.id,
                 title: series.title,
@@ -930,15 +932,15 @@ struct SonarrSeriesDetailView: View {
         latestEpisode.map { SonarrEpisodeProgress.state(of: $0, queue: queueItems, now: .now) }
     }
 
-    /// Hidden when there is nothing to act on or look forward to: an ended show
-    /// with its last episode on disk, or a series with no episodes loaded.
+    /// Hidden when there is nothing to act on or look forward to - see
+    /// `SonarrEpisodeProgress.showsUpNext`.
     private var showsUpNext: Bool {
-        guard latestEpisode != nil || nextEpisode != nil else { return false }
-        if nextEpisode == nil, latestEpisodeState == .onDisk,
-           series?.status?.lowercased() == "ended" {
-            return false
-        }
-        return true
+        SonarrEpisodeProgress.showsUpNext(
+            latest: latestEpisode,
+            latestState: latestEpisodeState,
+            next: nextEpisode,
+            seriesStatus: series?.status
+        )
     }
 
     private func upNextCard(_ series: SonarrSeries) -> some View {
@@ -1043,84 +1045,23 @@ struct SonarrSeriesDetailView: View {
 
     // MARK: - Stats card
 
-    /// Season count is metadata and identical on both servers; episode counts and
-    /// disk usage are not. On a pair each server gets its own Episodes cell, so a
-    /// series complete in HD and half-grabbed in 4K reads as exactly that instead
-    /// of averaging into a number true of neither.
+    /// Size on disk, per server on a pair - the one thing here no other part of the
+    /// page says. It used to also carry the season count (the season chips say it),
+    /// episodes on disk (the Episodes header), percent complete (the same number
+    /// again) and which servers have it (the badges on the poster). Hidden when
+    /// nothing is on disk.
     @ViewBuilder
     private func statsCard(_ series: SonarrSeries) -> some View {
-        if let entry, entry.isOnMultipleInstances, instanceRefs.count == entry.copies.count {
-            // Two rows rather than one. A pair needs episode counts, disk usage and
-            // completion *per server* - more cells than a single row can hold, and
-            // dropping the last two would tell the user less about two servers than
-            // this same card tells them about one.
-            let pairs = Array(zip(instanceRefs, entry.copies))
-            VStack(spacing: 12) {
-                HStack(spacing: 0) {
-                    statCell(value: "\(series.statistics?.seasonCount ?? 0)", label: "Seasons")
-                    ForEach(pairs, id: \.0.id) { ref, copy in
-                        cardDivider
-                        let files = copy.statistics?.episodeFileCount ?? 0
-                        let total = copy.statistics?.episodeCount ?? 0
-                        statCell(value: "\(files)/\(total)", label: "\(ref.shortLabel) Episodes")
-                    }
-                    cardDivider
-                    VStack(spacing: 4) {
-                        ArrAvailabilityPill(
-                            availableTiers: availableTiers,
-                            showsTiers: !instanceRefs.isEmpty,
-                            unavailableStatus: "Not downloaded"
-                        )
-                        Text("Library")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                    // Natural width, so the numeric cells share the remainder rather
-                    // than every cell taking an equal share and clipping the longest
-                    // label to "Available H...".
-                    .fixedSize(horizontal: true, vertical: false)
-                    .padding(.horizontal, 8)
-                }
-                Divider().padding(.horizontal, 12)
-                HStack(spacing: 0) {
-                    ForEach(pairs, id: \.0.id) { ref, copy in
-                        let size = copy.statistics?.sizeOnDisk ?? 0
-                        statCell(
-                            value: size > 0 ? ByteFormatter.format(bytes: size) : "-",
-                            label: "\(ref.shortLabel) on Disk"
-                        )
-                        cardDivider
-                    }
-                    ForEach(Array(pairs.enumerated()), id: \.element.0.id) { index, pair in
-                        let files = pair.1.statistics?.episodeFileCount ?? 0
-                        let total = pair.1.statistics?.episodeCount ?? 0
-                        statCell(
-                            value: total > 0 ? "\(Int(Double(files) / Double(total) * 100))%" : "-",
-                            label: "\(pair.0.shortLabel) Complete"
-                        )
-                        if index < pairs.count - 1 { cardDivider }
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 12)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16))
-        } else {
+        let sizes = ArrDiskSizeCell.cells(
+            refs: instanceRefs,
+            copies: entry?.copies ?? [series],
+            size: { $0.statistics?.sizeOnDisk }
+        )
+        if !sizes.isEmpty {
             HStack(spacing: 0) {
-                if let stats = series.statistics {
-                    statCell(value: "\(stats.seasonCount ?? 0)", label: "Seasons")
-                    cardDivider
-                    let files = stats.episodeFileCount ?? 0
-                    let total = stats.episodeCount ?? 0
-                    statCell(value: "\(files)/\(total)", label: "Episodes")
-                    if let size = stats.sizeOnDisk, size > 0 {
-                        cardDivider
-                        statCell(value: ByteFormatter.format(bytes: size), label: "On Disk")
-                    }
-                    if total > 0 {
-                        cardDivider
-                        statCell(value: "\(Int(Double(files) / Double(total) * 100))%", label: "Complete")
-                    }
+                ForEach(Array(sizes.enumerated()), id: \.offset) { index, cell in
+                    if index > 0 { cardDivider }
+                    statCell(value: cell.value, label: cell.label)
                 }
             }
             .frame(maxWidth: .infinity)
@@ -1129,11 +1070,12 @@ struct SonarrSeriesDetailView: View {
         }
     }
 
-    /// A series counts as available on a server once that server holds any
-    /// episode file - the 4K library has started it, and the per-server episode
-    /// cells beside the pill carry how far along each one is.
-    private var availableTiers: [ArrQualityTier] {
-        entry?.availableTiers(from: instanceRefs) { ($0.statistics?.episodeFileCount ?? 0) > 0 } ?? []
+    /// Whether any server has a file for this show yet. The episode files load
+    /// after the screen appears, so the library's own count answers until they do.
+    private var hasEpisodeFiles: Bool {
+        if !episodeFiles.isEmpty { return true }
+        let copies = entry?.copies ?? series.map { [$0] } ?? []
+        return copies.contains { ($0.statistics?.episodeFileCount ?? 0) > 0 }
     }
 
     /// Summed across servers: a series held in both HD and 4K is using both.
@@ -1179,45 +1121,28 @@ struct SonarrSeriesDetailView: View {
     }
 
     private func seriesSearchButtons(_ series: SonarrSeries) -> some View {
-        VStack(spacing: 10) {
-            Button {
-                // With two servers the choice is made here rather than held as a
-                // mode: HD and 4K want different releases, and the answer is only
-                // obvious at the moment of asking.
+        // With two servers the choice is made on tap rather than held as a mode:
+        // HD and 4K want different releases, and the answer is only obvious at the
+        // moment of asking.
+        ArrSearchButtonBar(
+            searchTitle: "Search Series",
+            isSearching: isDispatchingSeriesSearch,
+            identifierPrefix: "series",
+            onSearch: {
                 if serverChoices.isEmpty {
                     performAutomaticSearch(series)
                 } else {
                     pendingServerAction = .automaticSearch
                 }
-            } label: {
-                ArrSearchActionRow(
-                    title: "Automatic Search",
-                    subtitle: "Search all monitored episodes",
-                    systemImage: "magnifyingglass",
-                    isLoading: isDispatchingSeriesSearch
-                )
-            }
-            .buttonStyle(.plain)
-            .frame(maxWidth: .infinity)
-            .disabled(isDispatchingSeriesSearch)
-
-            Button {
+            },
+            onPickRelease: {
                 if serverChoices.isEmpty {
                     interactiveSearchSeries = series
                 } else {
                     pendingServerAction = .interactiveSearch
                 }
-            } label: {
-                ArrSearchActionRow(
-                    title: "Interactive Search",
-                    subtitle: "Pick a release",
-                    systemImage: "person.fill",
-                    trailingSystemImage: "arrow.up.forward.square"
-                )
             }
-            .buttonStyle(.plain)
-            .frame(maxWidth: .infinity)
-        }
+        )
     }
 
     private var cardDivider: some View {
@@ -1236,7 +1161,8 @@ struct SonarrSeriesDetailView: View {
     private func ratingsCard(_ ratings: ArrRatings) -> some View {
         let items: [(String, String)] = [
             ratings.value.map { ("Rating", String(format: "%.1f", $0)) },
-            ratings.votes.map { ("Votes", "\($0)") }
+            // "860K", not "859959": the exact count is noise at this size.
+            ratings.votes.map { ("Votes", $0.formatted(.number.notation(.compactName))) }
         ].compactMap { $0 }
 
         if !items.isEmpty {
@@ -1456,7 +1382,7 @@ struct SonarrSeriesDetailView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Files")
                             .font(.subheadline.weight(.semibold))
-                        Text("\(episodeFiles.count) episode files")
+                        Text(episodeFiles.count == 1 ? "1 episode file" : "\(episodeFiles.count) episode files")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

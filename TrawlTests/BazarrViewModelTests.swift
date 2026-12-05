@@ -584,6 +584,6 @@ fileprivate let subtitleCoverageCases: [SubtitleCoverageCase] = [
     .init(name: "noneFound", coverage: .noneFound, hasIndicator: true, isFullyCovered: false, badgeLabel: "No Subs"),
     .init(name: "presentUntracked", coverage: .presentUntracked, hasIndicator: true, isFullyCovered: true, badgeLabel: "Subs Present"),
     .init(name: "tracked(missing: 0) - the complete boundary", coverage: .tracked(missing: 0), hasIndicator: true, isFullyCovered: true, badgeLabel: "Subs Complete"),
-    .init(name: "tracked(missing: 1) - just past the boundary", coverage: .tracked(missing: 1), hasIndicator: true, isFullyCovered: false, badgeLabel: "1 Missing"),
-    .init(name: "tracked(missing: 6)", coverage: .tracked(missing: 6), hasIndicator: true, isFullyCovered: false, badgeLabel: "6 Missing"),
+    .init(name: "tracked(missing: 1) - just past the boundary", coverage: .tracked(missing: 1), hasIndicator: true, isFullyCovered: false, badgeLabel: "1 Sub Missing"),
+    .init(name: "tracked(missing: 6)", coverage: .tracked(missing: 6), hasIndicator: true, isFullyCovered: false, badgeLabel: "6 Subs Missing"),
 ]
